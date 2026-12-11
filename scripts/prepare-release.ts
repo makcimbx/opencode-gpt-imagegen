@@ -94,7 +94,7 @@ async function main(): Promise<void> {
   const current = packageVersion()
   const next = nextVersion(current, level)
   const releaseTag = `v${next}`
-  const previousTag = tryRun("git", ["describe", "--tags", "--abbrev=0"])
+  const previousTag = tryRun("git", ["describe", "--first-parent", "--tags", "--abbrev=0"])
   const originalHead = run("git", ["rev-parse", "HEAD"])
   const headSha = run("git", ["rev-parse", "--short", "HEAD"])
   const repoUrl = repositoryUrl(run("git", ["remote", "get-url", remote]))
@@ -126,9 +126,18 @@ async function main(): Promise<void> {
   }
 
   const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm"
+  run(npmCommand, ["audit", "--omit=dev"], true)
   run(
     npmCommand,
-    ["version", level, "--git-tag-version=true", "--tag-version-prefix=v", "-m", "chore: release %s"],
+    [
+      "version",
+      level,
+      "--ignore-scripts=false",
+      "--git-tag-version=true",
+      "--tag-version-prefix=v",
+      "-m",
+      "chore: release %s",
+    ],
     true,
   )
 

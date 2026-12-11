@@ -1,43 +1,36 @@
 # @makcimbx/opencode-gpt-imagegen
 
-<p align="center"><img src="./ogp.png" alt="opencode-gpt-imagegen" /></p>
+Generate PNGs in [OpenCode](https://opencode.ai) and [Claude Code](https://claude.com/claude-code) with Codex OAuth or OmniRoute. This fork of [opencode-gpt-imagegen](https://github.com/yuji-hatakeyama/opencode-gpt-imagegen) adds OmniRoute fallback and a bundled MCP server.
 
-> Bring **image generation** to [OpenCode](https://opencode.ai) and [Claude Code](https://claude.com/claude-code). It uses your **ChatGPT/Codex OAuth** path first and can fall back to **OmniRoute** when Codex auth is unavailable.
+> **Migrating from 0.3.1:** `size` is required. Choose one of [seven sizes](#sizes). Remove `quality` and `GPT_IMAGEGEN_CODEX_MODEL`: the Codex Images backend selects the model and quality. You can now set `background: "transparent"`.
+
+<p align="center"><img src="./ogp.png" alt="opencode-gpt-imagegen × gpt-image-2" /></p>
 
 [![OpenCode plugin](https://img.shields.io/badge/OpenCode-plugin-blue.svg)](https://opencode.ai/docs/plugins/)
 [![npm version](https://img.shields.io/npm/v/@makcimbx/opencode-gpt-imagegen.svg)](https://www.npmjs.com/package/@makcimbx/opencode-gpt-imagegen)
 [![CI](https://github.com/makcimbx/opencode-gpt-imagegen/actions/workflows/ci.yml/badge.svg)](https://github.com/makcimbx/opencode-gpt-imagegen/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-| Auth path | Status | Billing |
-|---|---|---|
-| **ChatGPT subscription** (Codex OAuth) | **Default when available** | Comes out of your existing Plus / Pro / Business plan |
-| **OmniRoute API** | **Fallback when Codex OAuth is absent** | Depends on your OmniRoute backend/provider |
-| **OpenAI API key** | **Planned** | Pay-per-image against your API credits, with `generate` + `edit` support |
-
 ## Highlights
 
-- **Subscription-friendly by default.** Generations ride on the same Codex backend channel OpenCode already uses for ChatGPT subscription chat when Codex OAuth exists.
-- **OmniRoute fallback.** If Codex OAuth is unavailable or expired, the plugin calls OmniRoute, configured through Claude Code plugin options, environment variables, or OpenCode's `omniroute` credential and base URL config.
-- **OpenCode and Claude Code.** The same npm package is an OpenCode plugin and a Claude Code plugin (bundled MCP server) exposing the same `gpt_imagegen` tool.
-- **Reference images.** Pass input images alongside the prompt for style guidance, edit targets, or compositing inputs. Codex uses hosted `input_image`; OmniRoute sends data URLs through `image_url` / `image_urls` for compatible image models.
+- **Subscription-friendly.** Generations ride on the same Codex backend channel OpenCode already uses for ChatGPT subscription chat — billed against your existing ChatGPT Plus, Pro, or Business plan, not your API credits.
+- **OmniRoute fallback.** When Codex OAuth is unavailable, the configured OmniRoute provider handles generation and billing. See [Auth selection](#auth-selection).
+- **Reference images.** Pass up to five input images alongside the prompt for style guidance, edit targets, or compositing inputs.
+- **Transparent backgrounds.** Ask for a transparent background, a cutout, or background removal, and the agent passes `background: "transparent"` to get an RGBA PNG. The cutout edges can be rough, with a faint semi-transparent halo. For a clean cutout, generate the image on a plain background and remove the background yourself.
 
 ## Installation
 
 ### OpenCode
 
-Supports **OpenCode 2.x** and **OpenCode 1.18.29+** from the same package.
+The same package supports OpenCode V1 (1.18.29 or newer) and V2 (2.0.0 or newer).
 
-For **OpenCode 2**, add this plugin to `plugins` in `opencode.json`:
+For V2, install this plugin with the [OpenCode CLI](https://opencode.ai/v2/docs/plugins/#manage):
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@makcimbx/opencode-gpt-imagegen"]
-}
+```sh
+opencode plugin add @makcimbx/opencode-gpt-imagegen
 ```
 
-For **OpenCode 1.18.29+**, use the singular `plugin` field:
+For V1, add this plugin to your [OpenCode config](https://opencode.ai/docs/plugins/) with the singular `plugin` field:
 
 ```json
 {
@@ -46,70 +39,94 @@ For **OpenCode 1.18.29+**, use the singular `plugin` field:
 }
 ```
 
-OpenCode auto-installs the package on next launch — no separate `npm install` step is needed. Restart OpenCode after adding or updating the plugin. The plugin works best when OpenCode is authenticated with ChatGPT/Codex OAuth, and can also use OmniRoute credentials already stored in OpenCode.
-
-In OpenCode 2, the plugin registers `gpt_imagegen` through the native tool API and reads active credentials through the integration API on each invocation. OpenCode manages credential resolution and refresh. Output and reference paths follow the current session directory, including sessions moved to another worktree.
+OpenCode installs the package automatically. For Codex OAuth on V2, run `/connect`, select OpenAI, and choose **Codex browser (legacy)** or **Codex device code (legacy)**. The **Sign in with ChatGPT** option uses token sharing, which [does not support image generation](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
 ### Claude Code
 
-The repository is also a Claude Code plugin marketplace. Inside Claude Code run:
+Inside Claude Code run:
 
 ```
 /plugin marketplace add makcimbx/opencode-gpt-imagegen
 /plugin install gpt-imagegen@makcimbx
 ```
 
-Claude Code fetches the plugin from npm and starts the self-contained `dist/mcp.js` MCP server with Node.js, so no extra install step is needed. Output and reference image paths are resolved relative to the project directory. Credentials come from the same places as in OpenCode, plus the Codex CLI login (see [Auth Selection](#auth-selection)); environment variables below can be set in your shell or in the `env` block of Claude Code's `settings.json`.
+Claude Code starts the bundled `dist/mcp.js` server with Node.js. Paths are relative to the project directory. Other MCP clients can start the same stdio server with `npx -y @makcimbx/opencode-gpt-imagegen`.
 
-When the plugin is enabled, Claude Code asks for two optional settings: the **OmniRoute base URL** and the **OmniRoute API key** (stored in the system credential store). They are used whenever ChatGPT OAuth is missing or expired, so image generation keeps working without OpenCode or Codex CLI. Change them later with `/plugin configure gpt-imagegen@makcimbx` or `claude plugin configure gpt-imagegen@makcimbx`. Left empty, they fall back to OpenCode's OmniRoute config; because the plugin always passes these two values to its server, set `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` / `GPT_IMAGEGEN_OMNIROUTE_API_KEY` through the plugin options rather than the environment.
+Use `/plugin configure gpt-imagegen@makcimbx` to set the optional OmniRoute base URL and API key. Claude Code passes these settings to the server even when empty, so configure them here rather than in your shell. Blank values fall back to OpenCode configuration.
 
-Other MCP clients can start the same stdio server with `npx -y @makcimbx/opencode-gpt-imagegen`.
+### Auth selection
 
-## Auth Selection
+With `GPT_IMAGEGEN_AUTH_PROVIDER=auto` (default), the plugin tries Codex OAuth first:
 
-Default behavior is `auto`:
+- OpenCode V2 resolves the active OpenAI connection on each invocation. OpenCode handles refresh. Output and reference paths follow the current session directory.
+- OpenCode V1 and MCP check `OPENCODE_AUTH_CONTENT` or OpenCode's `auth.json`, then the Codex CLI login (`$CODEX_HOME/auth.json`, default `~/.codex/auth.json`). They skip expired tokens. Start OpenCode or Codex CLI to refresh them.
 
-1. In OpenCode 2, resolve the active `openai` integration credential first. Otherwise use Codex OAuth from OpenCode 1's `openai` auth entry, then the Codex CLI login (`$CODEX_HOME/auth.json`, default `~/.codex/auth.json`). Expired access tokens are skipped. The plugin never refreshes or rewrites login files itself; for file-based credentials, start OpenCode or Codex CLI to refresh expired tokens.
-2. Otherwise fall back to OmniRoute API auth from `GPT_IMAGEGEN_OMNIROUTE_API_KEY` (the Claude Code plugin option), OpenCode 2's active `omniroute` integration, OpenCode 1's `omniroute` auth entry, or provider configuration.
+If no supported credentials are available, the plugin tries OmniRoute. It does not retry failed generation requests on a different provider. Set `GPT_IMAGEGEN_AUTH_PROVIDER=codex` or `omniroute` to force a provider. The OpenCode `baseURL` proxy option below takes precedence over both.
 
-Force a provider for debugging:
+| OmniRoute setting                 | Purpose                                                                             |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| `GPT_IMAGEGEN_OMNIROUTE_API_KEY`  | Overrides the active `omniroute` integration, OpenCode auth and configured API keys |
+| `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` | Overrides the configured endpoint; default `http://localhost:20128/v1`              |
+| `GPT_IMAGEGEN_OMNIROUTE_MODEL`    | Image model route; default `codex/gpt-6.1-sol`                                      |
 
-```sh
-GPT_IMAGEGEN_AUTH_PROVIDER=codex
-GPT_IMAGEGEN_AUTH_PROVIDER=omniroute
+The plugin reads `baseURL` and `apiKey` from V2 `providers.omniroute.settings`, V1 `provider.omniroute.options`, or OmniRoute wrapper plugin options. File-based lookups use the global OpenCode config. OmniRoute requests use `POST /v1/images/generations` with the requested size, optional background, and `image_url` / `image_urls` data URLs for references. Support depends on the selected route.
+
+### Sending requests through a proxy
+
+Set `baseURL` if you reach ChatGPT through a gateway rather than signing OpenCode in to ChatGPT yourself, for example a local proxy that holds one or more ChatGPT sign-ins and spreads requests across them. In that setup OpenCode's `auth.json` usually has no ChatGPT sign-in, and calling chatgpt.com directly would bypass the gateway.
+
+On V2, pass options with the package object in your [OpenCode config](https://opencode.ai/v2/docs/plugins/#configure):
+
+```json
+{
+  "plugins": [{ "package": "@makcimbx/opencode-gpt-imagegen", "options": { "baseURL": "http://127.0.0.1:3457/v1" } }]
+}
 ```
 
-OmniRoute configuration:
+On V1, use the package-and-options tuple:
 
-| Variable / config | Purpose |
-|---|---|
-| `GPT_IMAGEGEN_AUTH_PROVIDER=auto|codex|omniroute` | Select provider behavior; default is `auto` |
-| `GPT_IMAGEGEN_CODEX_MODEL` | Overrides the Codex subscription model; default is `gpt-6.1-sol` |
-| `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` | Overrides the OmniRoute OpenAI-compatible base URL (Claude Code plugin option `OmniRoute base URL`) |
-| `GPT_IMAGEGEN_OMNIROUTE_API_KEY` | Overrides the OmniRoute API key (Claude Code plugin option `OmniRoute API key`) |
-| `GPT_IMAGEGEN_OMNIROUTE_MODEL` | Overrides the OmniRoute image model; default is `codex/gpt-6.1-sol` |
-| OpenCode `omniroute` auth | Preferred source for the OmniRoute API key |
-| OpenCode 2 `providers.omniroute.settings.baseURL` / `.apiKey` | Native V2 provider configuration; active integration credentials take priority over configured keys |
-| `provider.omniroute.options.baseURL` | Standard OpenCode provider base URL source |
-| OmniRoute wrapper plugin `options.baseURL` | Supported fallback for wrapper configs such as `./plugins/omniroute-wrapper.ts` |
+```json
+{
+  "plugin": [["@makcimbx/opencode-gpt-imagegen", { "baseURL": "http://127.0.0.1:3457/v1" }]]
+}
+```
 
-Wrapper options are supported in both OpenCode 1's `plugin` array and OpenCode 2's `plugins` array (`{ "package": "...", "options": { ... } }`). File-based fallbacks, including the MCP server, read the global OpenCode config; the OpenCode 2 plugin also reads the live provider settings through its context.
+With `baseURL` set, the plugin skips authentication lookup and sends the proxy no credentials on both versions. It sends the same requests it would send to ChatGPT, to `<baseURL>/images/generations`, or to `<baseURL>/images/edits` when reference images are given. Your proxy works with this option if it:
 
-Base URLs are normalized so both `https://host` and `https://host/v1` call `POST /v1/images/generations` without producing `/v1/v1`.
+- accepts those two `POST` routes without an `Authorization` header;
+- forwards the JSON body unchanged to the Codex images endpoints (`https://chatgpt.com/backend-api/codex/images/generations` and `/edits`), signed in with a ChatGPT account. The body has `prompt`, `model`, `quality`, `size` and `background`, plus `images` (a list of `{ "image_url": "data:..." }`) for edits;
+- answers with the backend's JSON, in which `data[0].b64_json` holds the PNG. Any non-2xx status is reported as an error together with the start of the response body.
 
-`gpt-6.1-sol` drives the hosted tool call. The underlying image generator is selected by the backend; the plugin does not pin or report its model version. OmniRoute determines the generator behind its configured model route. If an account or OmniRoute deployment does not expose GPT-6.1-Sol yet, use the corresponding model override to select an available model, such as `gpt-5.6-sol` for Codex or `codex/gpt-5.6-sol` for OmniRoute.
+The request takes as long as the backend needs to draw the image, often 30 seconds or more, so the proxy must not time it out early.
 
-Exact `size` and `quality` are currently best-effort on Codex-backed paths. Codex OAuth forwards both values; OmniRoute forwards `size` but currently omits unverified `quality`. The upstream Codex image backend may still select automatic settings and return different PNG dimensions, and the plugin does not rescale the result. This affects both paths and is tracked in [openai/codex#28723](https://github.com/openai/codex/issues/28723).
+### Updating the plugin
+
+On V2, update this plugin with the OpenCode CLI:
+
+```sh
+opencode plugin update @makcimbx/opencode-gpt-imagegen
+```
+
+See [OpenCode's plugin management guide](https://opencode.ai/v2/docs/plugins/#manage).
+
+On V1, OpenCode caches npm plugins, so restarting it may keep an older version. To update this plugin:
+
+1. Check the `plugin` entry in your OpenCode config. Use `"@makcimbx/opencode-gpt-imagegen"` or `"@makcimbx/opencode-gpt-imagegen@latest"` to request the latest version. If you pinned a version, remove the version suffix or change it to the version you want to install.
+2. Quit OpenCode completely.
+3. If your entry is unversioned or uses `@latest`, delete the cached directory `~/.cache/opencode/packages/@makcimbx/opencode-gpt-imagegen@latest/`.
+4. Restart OpenCode to install the requested version.
+
+If you use an unversioned entry or `@latest` but do not have that directory, see [OpenCode's cache-clearing instructions](https://opencode.ai/docs/troubleshooting/#clear-the-cache) for other cache layouts.
 
 ## Usage
 
 Just ask your agent in natural language and `gpt_imagegen` will be picked up.
 
-The three examples below are the **actual outputs of this repo's e2e test suite** — see [`tests/e2e/subscription.test.ts`](./tests/e2e/subscription.test.ts) for the exact prompts and assertions.
+The four examples below are the **actual prompts and outputs of this repo's e2e test suite** — see [`tests/e2e/gpt_imagegen.test.ts`](./tests/e2e/gpt_imagegen.test.ts) for the assertions. The e2e prompts name the tool and the output path explicitly to keep the test runs predictable. In normal use, you can just describe the image you want.
 
 ### Example A — generate
 
-> Draw a man in a navy samue with a red hachimaki, standing in a garden full of cherry blossoms. 90s anime style. Save it as `character.png`, portrait 1024x1536.
+> Use the gpt_imagegen tool to generate an image at character.png. Content: a man wearing a navy-blue samue and a red hachimaki headband, standing in a garden of cherry blossoms in full bloom. Style: hand-drawn 90s Japanese animation style. Size: 1024x1536 (portrait).
 
 <p align="center"><img src="./assets/character.png" alt="Example A output: man in samue, portrait" width="320" /></p>
 
@@ -117,7 +134,7 @@ The three examples below are the **actual outputs of this repo's e2e test suite*
 
 `gpt_imagegen` never overwrites an existing file: when the `out` path is already taken, it picks `-v2`, `-v3`, … instead.
 
-> Now do the same path but make it a woman in a yellow yukata holding a red wagasa, in a moonlit garden with fireflies. Landscape 1536x1024.
+> Use the gpt_imagegen tool to generate an image at character.png. Content: a woman wearing a yellow yukata and holding a red wagasa parasol, standing in a garden at night with fireflies dancing around her. Style: hand-drawn 90s Japanese animation style. Size: 1536x1024 (landscape).
 
 The previous `character.png` is left untouched; the new image lands at `character-v2.png`.
 
@@ -125,29 +142,48 @@ The previous `character.png` is left untouched; the new image lands at `characte
 
 ### Example C — feed existing image files as input
 
-Pass any number of image paths via the `images` argument and the model uses them as references for the next generation — for style guidance, characters to keep, scenes to extend, and so on.
+Pass up to five image paths via the `images` argument and the model uses them as references for the next generation — for style guidance, characters to keep, scenes to extend, and so on.
 
-> Take `character.png` and `character-v2.png` and put both characters together on the engawa of an old Japanese house, smiling at the viewer. 2048x1152, same 90s anime style.
+> Use the gpt_imagegen tool to generate an image at together.png. Pass ./character.png and ./character-v2.png in the images argument. Content: the man from Image 1 (navy samue + red hachimaki) and the woman from Image 2 (yellow yukata + red wagasa) standing side by side on the engawa veranda of an old Japanese house, smiling at the viewer. Preserve each character's outfit, hairstyle, and props exactly. Style: hand-drawn 90s Japanese animation style. Size: 1672x941.
 
 <p align="center"><img src="./assets/together.png" alt="Example C output: both characters composed onto an engawa" width="640" /></p>
 
-## Roadmap
+### Example D — transparent background
 
-| Version | Auth path | Scope | Status |
-|---|---|---|---|
-| **v0.1.x** | ChatGPT subscription + OmniRoute API | `gpt_imagegen` with provider selection, safe output, and optional reference images | **Released** |
-| **v0.2.x** | ChatGPT subscription (OpenCode or Codex CLI) + OmniRoute API | Claude Code plugin (bundled MCP server) with OmniRoute plugin options | **Released** |
-| **v0.3.0** | OpenAI API key | Adds the API-key billing path: both `generate` (`/v1/images/generations`) and `edit` (`/v1/images/edits`) with reference images | Planned |
-| **Later** | OpenAI API key | Adds **pixel-precise mask inpainting** via `/v1/images/edits` (binary PNG alpha mask) | Planned |
+Ask for a transparent background, and the agent passes `background: "transparent"` to get an RGBA PNG.
+
+> Use the gpt_imagegen tool to generate an image at sticker.png. Content: a sticker of a red paper lantern with a transparent background. Style: hand-drawn 90s Japanese animation style. Size: 1254x1254.
+
+<p align="center"><img src="./assets/sticker.png" alt="Example D output: red paper lantern sticker with a transparent background" width="320" /></p>
+
+### Sizes
+
+`gpt_imagegen` accepts these seven sizes:
+
+- `1254x1254` (1:1)
+- `1536x1024` (3:2)
+- `1024x1536` (2:3)
+- `1448x1086` (4:3)
+- `1086x1448` (3:4)
+- `1672x941` (16:9)
+- `941x1672` (9:16)
+
+The tool adds the requested dimensions and aspect ratio to the prompt. In our tests with newly generated images ([#107](https://github.com/yuji-hatakeyama/opencode-gpt-imagegen/issues/107#issuecomment-6020015062)), the output closely matched the requested aspect ratio and was about 1.57 megapixels. For example, asking for `2048x1152` in the prompt produced a `1672x941` image at roughly 16:9.
+
+The tool reports the dimensions of the saved image and, when available, the backend quality and output token count. If you need exact dimensions, generate at the closest aspect ratio, then resize or crop the image with a tool such as ImageMagick.
 
 ## How it works
 
-OpenCode already talks to the OpenAI Codex backend to power ChatGPT subscription chat. This plugin reuses that same endpoint first, attaching the hosted `image_generation` tool to a single-turn request, then writes the returned PNG to disk.
+This plugin calls the image generation endpoints of the OpenAI Codex backend (`images/generations`, or `images/edits` when reference images are given), the same endpoints the Codex CLI uses, and writes the returned PNG to disk. V1 reads `OPENCODE_AUTH_CONTENT` first, then OpenCode's `auth.json`. V2 resolves the active OpenAI connection through OpenCode's integration API.
 
-When Codex OAuth is unavailable, the plugin can call OmniRoute's OpenAI-compatible `POST /v1/images/generations` endpoint. OmniRoute mode returns the same safe PNG output path and forwards reference images as data URLs for providers/models that accept image input.
+With Codex OAuth, this plugin has the same limits as the Codex CLI's built-in image generation. The backend chooses the model and quality, so the request's `model` and `quality` fields cannot override them. The request's `size` field does not let you set exact pixel dimensions either.
+
+## Contributing
+
+Small bug fixes are welcome as direct pull requests. For features, refactors, or behavior changes, please open an issue first. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Disclaimer
 
-This is an **unofficial, third-party** plugin, not affiliated with or endorsed by OpenAI, OpenCode, or Anthropic.
+This is an **unofficial, third-party** plugin, not affiliated with or endorsed by OpenAI or OpenCode.
 
-It uses the same Codex backend endpoint OpenCode itself calls for ChatGPT subscription chat — this plugin just adds the hosted `image_generation` tool to that conversation. Use must comply with OpenAI's [Terms of Use](https://openai.com/policies/row-terms-of-use/) and [Usage Policies](https://openai.com/policies/usage-policies/).
+It calls the same Codex backend that OpenCode itself uses for ChatGPT subscription chat, through the image generation endpoints that the Codex CLI uses. Use must comply with OpenAI's [Terms of Use](https://openai.com/policies/row-terms-of-use/) and [Usage Policies](https://openai.com/policies/usage-policies/).

@@ -9,19 +9,18 @@ import { pathToFileURL } from "node:url"
 const WORKDIR = await mkdtemp(path.join(os.tmpdir(), "qa-imagegen-omni-work-"))
 const XDG_CONFIG_HOME = await mkdtemp(path.join(os.tmpdir(), "qa-imagegen-omni-cfg-"))
 const REPO_DIR = path.resolve(import.meta.dir, "../..")
-const OPENCODE_COMMAND = process.platform === "win32" ? "opencode.cmd" : "opencode"
 const RUN_TIMEOUT_MS = 600_000
 const TEST_TIMEOUT_MS = RUN_TIMEOUT_MS + 10_000
 
 async function buildPlugin(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("bun", ["run", "build"], {
+    const proc = spawn("npm", ["run", "build"], {
       cwd: REPO_DIR,
       stdio: "inherit",
     })
     proc.on("error", reject)
     proc.on("close", (code) => {
-      if (code !== 0) reject(new Error(`bun run build failed (exit=${code})`))
+      if (code !== 0) reject(new Error(`npm run build failed (exit=${code})`))
       else resolve()
     })
   })
@@ -32,29 +31,31 @@ async function writeOpencodeConfig(): Promise<void> {
   await mkdir(cfgDir, { recursive: true })
   const config = {
     $schema: "https://opencode.ai/config.json",
-    plugin: [pathToFileURL(REPO_DIR).href],
-    tools: {
-      bash: false,
-      edit: false,
-      glob: false,
-      grep: false,
-      list: false,
-      read: false,
-      write: false,
-    },
+    plugins: [pathToFileURL(path.join(REPO_DIR, "dist")).href],
+    permissions: [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "gpt_imagegen", resource: "*", effect: "allow" },
+    ],
   }
   await writeFile(path.join(cfgDir, "opencode.jsonc"), JSON.stringify(config, null, 2))
 }
 
 async function runOpencode(prompt: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const args = ["run", prompt, "--dir", WORKDIR, "--dangerously-skip-permissions"]
+    const args = ["run", "--standalone", prompt]
     if (process.env.OPENCODE_MODEL) args.push("--model", process.env.OPENCODE_MODEL)
-    const proc = spawn(OPENCODE_COMMAND, args, {
-      stdio: "inherit",
+    const proc = spawn("opencode", args, {
+      cwd: WORKDIR,
+      stdio: ["ignore", "inherit", "inherit"],
       env: {
         ...process.env,
+        PWD: WORKDIR,
         XDG_CONFIG_HOME,
+        OPENCODE_CONFIG_DIR: path.join(XDG_CONFIG_HOME, "opencode"),
+        OPENCODE_CONFIG: undefined,
+        OPENCODE_CONFIG_CONTENT: undefined,
+        OPENCODE_CONFIG_PROJECT_DISABLE: undefined,
+        OPENCODE_DISABLE_PROJECT_CONFIG: "1",
         GPT_IMAGEGEN_AUTH_PROVIDER: "omniroute",
         GPT_IMAGEGEN_OMNIROUTE_MODEL: "codex/gpt-6.1-sol",
       },
@@ -106,7 +107,7 @@ describe("gpt_imagegen e2e (omniroute)", () => {
       await runOpencode(
         `Use the gpt_imagegen tool to generate an image at omni.png. ` +
           `Content: a small red robot watering a potted cactus on a sunny windowsill. ` +
-          `Style: clean editorial illustration. Size: 1024x1024. Quality: medium.`,
+          `Style: clean editorial illustration. Size: 1254x1254.`,
       )
       const out = path.join(WORKDIR, "omni.png")
       const buf = await assertPng(out)

@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import type { ImageGenerationDetails } from "./types"
 
 const MAX_OUTPUT_VERSION_SUFFIX = 999
 
@@ -27,12 +28,47 @@ export async function pickNonOverwritePath(requested: string, maxVersion = MAX_O
   )
 }
 
-export function buildSavedMessage(savedPath: string, requestedPath: string): string {
+type PixelSize = { width: number; height: number }
+
+// The width and height sit at fixed offsets in the IHDR chunk, which always follows the 8-byte PNG signature.
+function readPngSize(png: Buffer): PixelSize {
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+}
+
+// The pixel size is reported because the backend can return an edge 1px off from the requested size.
+export function buildSavedMessage(
+  savedPath: string,
+  requestedPath: string,
+  size: PixelSize,
+  details?: ImageGenerationDetails,
+): string {
   const versionNote =
     savedPath !== requestedPath
       ? ` (the requested path ${requestedPath} already existed; the new image was versioned to avoid overwriting it)`
       : ""
-  return `Generated image saved to ${savedPath}${versionNote}.`
+  const fields = []
+  if (details?.quality) fields.push(`quality: ${details.quality}`)
+  if (details?.outputTokens !== undefined) fields.push(`output_tokens: ${details.outputTokens}`)
+  const generationNote = fields.length ? ` (${fields.join(", ")})` : ""
+  return `Generated image saved to ${savedPath}${versionNote}. The image is ${size.width}x${size.height} pixels${generationNote}.`
+}
+
+async function isDirectory(p: string): Promise<boolean> {
+  try {
+    return (await fs.stat(p)).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+async function ensureDir(dir: string): Promise<void> {
+  try {
+    await fs.mkdir(dir, { recursive: true })
+  } catch (e) {
+    // NOTE: Bun on Windows before 1.4.0 throws EEXIST for an existing ReadOnly directory such as Desktop.
+    // https://github.com/oven-sh/bun/issues/34413
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST" || !(await isDirectory(dir))) throw e
+  }
 }
 
 type SaveResult = { savedPath: string; versioned: boolean; message: string }
@@ -41,14 +77,20 @@ type SaveResult = { savedPath: string; versioned: boolean; message: string }
 // decoded PNG. Avoiding an overwrite is best-effort: the collision check and the
 // write are not atomic, so a concurrent writer racing between them could still be
 // clobbered. Returns the user-facing message alongside the saved path.
-export async function saveGeneratedImage(out: string, ctxDir: string, base64: string): Promise<SaveResult> {
+export async function saveGeneratedImage(
+  out: string,
+  ctxDir: string,
+  base64: string,
+  details?: ImageGenerationDetails,
+): Promise<SaveResult> {
   const requestedPath = path.isAbsolute(out) ? out : path.resolve(ctxDir, out)
-  await fs.mkdir(path.dirname(requestedPath), { recursive: true })
+  await ensureDir(path.dirname(requestedPath))
   const savedPath = await pickNonOverwritePath(requestedPath)
-  await fs.writeFile(savedPath, Buffer.from(base64, "base64"))
+  const png = Buffer.from(base64, "base64")
+  await fs.writeFile(savedPath, png)
   return {
     savedPath,
     versioned: savedPath !== requestedPath,
-    message: buildSavedMessage(savedPath, requestedPath),
+    message: buildSavedMessage(savedPath, requestedPath, readPngSize(png), details),
   }
 }

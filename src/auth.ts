@@ -4,27 +4,25 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { xdgConfig, xdgData } from "xdg-basedir"
 import type { ImageProvider, ImageProviderMode, OmniRouteAuth, OpenAIAuth } from "./types"
+import { loadAuthData, loadOpenAIAuth as loadV1Auth } from "./v1-auth"
+
+export class UnsupportedSignIn extends Error {}
 
 const DEFAULT_OMNIROUTE_BASE_URL = "http://localhost:20128/v1"
 const DEFAULT_OMNIROUTE_MODEL = "codex/gpt-6.1-sol"
 
+export type OmniRouteSettings = { key?: string; baseURL?: string }
+
 // V2 exposes resolved credentials through the plugin context instead of auth.json.
-export type AuthSources = {
+type AuthSources = {
   openai?: () => Promise<OpenAIAuth | undefined>
-  omniroute?: () => Promise<{ key?: string; baseURL?: string } | undefined>
+  omniroute?: () => Promise<OmniRouteSettings | undefined>
 }
 
 // Legacy OpenCode/MCP fallback: OPENCODE_AUTH_CONTENT overrides $XDG_DATA_HOME/opencode/auth.json.
-async function loadAuthData(): Promise<Record<string, unknown>> {
-  if (process.env.OPENCODE_AUTH_CONTENT) {
-    return JSON.parse(process.env.OPENCODE_AUTH_CONTENT) as Record<string, unknown>
-  }
+function authFile() {
   const dataHome = process.env.XDG_DATA_HOME ?? xdgData
-  if (!dataHome) {
-    throw new Error("could not determine XDG data directory")
-  }
-  const raw = await fs.readFile(path.join(dataHome, "opencode", "auth.json"), "utf-8")
-  return JSON.parse(raw) as Record<string, unknown>
+  return dataHome ? path.join(dataHome, "opencode", "auth.json") : undefined
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -165,12 +163,6 @@ export function normalizeOmniRouteBaseURL(raw: string): string {
   return url.toString().replace(/\/+$/, "")
 }
 
-async function loadOpenCodeOpenAIAuth(): Promise<OpenAIAuth | undefined> {
-  const data = await loadAuthData()
-  const entry = data.openai as Partial<OpenAIAuth> | undefined
-  return entry?.type === "oauth" && typeof entry.access === "string" ? (entry as OpenAIAuth) : undefined
-}
-
 // Codex CLI keeps its ChatGPT login in $CODEX_HOME/auth.json (default ~/.codex).
 async function loadCodexCliAuth(): Promise<OpenAIAuth | undefined> {
   const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex")
@@ -196,20 +188,16 @@ function isExpiredJwt(token: string): boolean {
 }
 
 // OpenCode's login wins over Codex CLI's; an expired token from either source is ignored.
-export async function loadOpenAIAuth(source?: AuthSources["openai"]): Promise<OpenAIAuth | undefined> {
-  const loaders = source
-    ? [source, loadOpenCodeOpenAIAuth, loadCodexCliAuth]
-    : [loadOpenCodeOpenAIAuth, loadCodexCliAuth]
-  for (const load of loaders) {
-    const auth = await load().catch(() => undefined)
-    if (auth && !isExpiredJwt(auth.access)) return auth
-  }
-  return undefined
+export async function loadOpenAIAuth(): Promise<OpenAIAuth | undefined> {
+  const auth = await loadV1Auth(process.env.OPENCODE_AUTH_CONTENT, authFile())
+  if (auth && !isExpiredJwt(auth.access)) return auth
+  const cli = await loadCodexCliAuth().catch(() => undefined)
+  return cli && !isExpiredJwt(cli.access) ? cli : undefined
 }
 
 export async function loadOmniRouteAuth(source?: AuthSources["omniroute"]): Promise<OmniRouteAuth | undefined> {
   const resolved = await source?.().catch(() => undefined)
-  const authData = await loadAuthData().catch(() => undefined)
+  const authData = await loadAuthData(process.env.OPENCODE_AUTH_CONTENT, authFile()).catch(() => undefined)
   const config = await loadOpenCodeConfig()
   const standardOptions = getStandardOmniRouteOptions(config)
   const wrapperOptions = getOmniRouteWrapperOptions(config)
@@ -243,9 +231,13 @@ function getImageProviderMode(): ImageProviderMode {
 
 export async function resolveImageProvider(sources: AuthSources = {}): Promise<ImageProvider> {
   const mode = getImageProviderMode()
+  let unsupported: UnsupportedSignIn | undefined
 
   if (mode === "auto" || mode === "codex") {
-    const openai = await loadOpenAIAuth(sources.openai)
+    const openai = await (sources.openai ?? loadOpenAIAuth)().catch((error) => {
+      if (mode !== "auto" || !(error instanceof UnsupportedSignIn)) throw error
+      unsupported = error
+    })
     if (openai) return { kind: "codex", auth: openai }
     if (mode === "codex") {
       throw new Error(
@@ -260,7 +252,10 @@ export async function resolveImageProvider(sources: AuthSources = {}): Promise<I
     throw new Error("OmniRoute provider requested, but OmniRoute API credentials are not configured.")
   }
 
-  throw new Error(
-    "No image provider credentials configured. Sign in with ChatGPT in OpenCode or Codex CLI (running either one refreshes an expired token), or configure OmniRoute API credentials.",
+  throw (
+    unsupported ??
+    new Error(
+      "OpenAI ChatGPT OAuth credentials not configured. Sign in with Codex or configure OmniRoute API credentials.",
+    )
   )
 }

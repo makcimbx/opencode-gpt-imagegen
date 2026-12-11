@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
 import { Buffer } from "node:buffer"
 import { callViaOmniRoute } from "../../src/omniroute"
-import type { GenerateArgs, OmniRouteAuth } from "../../src/types"
+import type { OmniRouteAuth } from "../../src/types"
 
 describe("callViaOmniRoute", () => {
   const originalFetch = globalThis.fetch
@@ -17,7 +17,7 @@ describe("callViaOmniRoute", () => {
     )
     globalThis.fetch = fetchMock as unknown as typeof fetch
 
-    const args: GenerateArgs = { prompt: "a cat", out: "cat.png", quality: "high", size: "1024x1024" }
+    const args = { prompt: "a cat", size: "1254x1254", background: "transparent" }
     const result = await callViaOmniRoute(auth, args, [])
 
     expect(result).toBe("BASE64IMAGE")
@@ -33,7 +33,8 @@ describe("callViaOmniRoute", () => {
       model: "auto",
       prompt: "a cat",
       response_format: "b64_json",
-      size: "1024x1024",
+      size: "1254x1254",
+      background: "transparent",
     })
   })
 
@@ -43,7 +44,7 @@ describe("callViaOmniRoute", () => {
     )
     globalThis.fetch = fetchMock as unknown as typeof fetch
 
-    const args: GenerateArgs = { prompt: "a cat", out: "cat.png", quality: "auto" }
+    const args = { prompt: "a cat", quality: "auto" }
     await callViaOmniRoute(auth, args, [])
 
     const [, init] = fetchMock.mock.calls[0]
@@ -61,7 +62,7 @@ describe("callViaOmniRoute", () => {
     })
     globalThis.fetch = fetchMock as unknown as typeof fetch
 
-    const args: GenerateArgs = { prompt: "a cat", out: "cat.png", quality: "auto" }
+    const args = { prompt: "a cat" }
     expect(await callViaOmniRoute(auth, args, [])).toBe(Buffer.from([1, 2, 3]).toString("base64"))
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
@@ -70,7 +71,7 @@ describe("callViaOmniRoute", () => {
     const fetchMock = mock(async (_url: string, _init: RequestInit) => new Response("upstream boom", { status: 500 }))
     globalThis.fetch = fetchMock as unknown as typeof fetch
 
-    const args: GenerateArgs = { prompt: "a cat", out: "cat.png", quality: "auto" }
+    const args = { prompt: "a cat" }
     expect(callViaOmniRoute(auth, args, [])).rejects.toThrow(
       "omniroute image generation request failed: 500 upstream boom",
     )
@@ -82,7 +83,7 @@ describe("callViaOmniRoute", () => {
     )
     globalThis.fetch = fetchMock as unknown as typeof fetch
 
-    const args: GenerateArgs = { prompt: "a cat", out: "cat.png", quality: "auto" }
+    const args = { prompt: "a cat" }
     await callViaOmniRoute(auth, args, ["data:image/png;base64,AAA", "data:image/png;base64,BBB"])
 
     const [, init] = fetchMock.mock.calls[0]

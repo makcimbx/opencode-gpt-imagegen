@@ -9,20 +9,19 @@ import { pathToFileURL } from "node:url"
 const WORKDIR = await mkdtemp(path.join(os.tmpdir(), "qa-imagegen-work-"))
 const XDG_CONFIG_HOME = await mkdtemp(path.join(os.tmpdir(), "qa-imagegen-cfg-"))
 const REPO_DIR = path.resolve(import.meta.dir, "../..")
-const OPENCODE_COMMAND = process.platform === "win32" ? "opencode.cmd" : "opencode"
 const RUN_TIMEOUT_MS = 600_000
 const TEST_TIMEOUT_MS = RUN_TIMEOUT_MS + 10_000
 const STYLE = "hand-drawn 90s Japanese animation style"
 
-async function buildPlugin(): Promise<void> {
+async function runCommand(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("bun", ["run", "build"], {
+    const proc = spawn(command, args, {
       cwd: REPO_DIR,
       stdio: "inherit",
     })
     proc.on("error", reject)
     proc.on("close", (code) => {
-      if (code !== 0) reject(new Error(`bun run build failed (exit=${code})`))
+      if (code !== 0) reject(new Error(`${command} ${args.join(" ")} failed (exit=${code})`))
       else resolve()
     })
   })
@@ -33,31 +32,36 @@ async function writeOpencodeConfig(): Promise<void> {
   await mkdir(cfgDir, { recursive: true })
   const config = {
     $schema: "https://opencode.ai/config.json",
-    plugin: [pathToFileURL(REPO_DIR).href],
-    tools: {
-      bash: false,
-      edit: false,
-      glob: false,
-      grep: false,
-      list: false,
-      read: false,
-      write: false,
-    },
+    // OpenCode 2.1.1 resolves local directories by their root index, not package.json exports.
+    plugins: [pathToFileURL(path.join(REPO_DIR, "dist")).href],
+    // Denying execute also removes Code Mode's filesystem/session utilities.
+    permissions: [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "gpt_imagegen", resource: "*", effect: "allow" },
+    ],
   }
   await writeFile(path.join(cfgDir, "opencode.jsonc"), JSON.stringify(config, null, 2))
 }
 
 async function runOpencode(prompt: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const args = ["run", prompt, "--dir", WORKDIR, "--dangerously-skip-permissions"]
-    if (process.env.OPENCODE_MODEL) args.push("--model", process.env.OPENCODE_MODEL)
-    const proc = spawn(OPENCODE_COMMAND, args, {
-      stdio: "inherit",
+    const args = ["run", "--standalone", prompt, "--model", process.env.OPENCODE_MODEL || "openai/gpt-6.1-sol"]
+    const proc = spawn("opencode", args, {
+      cwd: WORKDIR,
+      // OpenCode waits for EOF on piped stdin before sending the prompt.
+      stdio: ["ignore", "inherit", "inherit"],
+      // Isolate configuration in the private server while retaining the credential data directory.
       env: {
         ...process.env,
-        XDG_CONFIG_HOME,
         GPT_IMAGEGEN_AUTH_PROVIDER: "codex",
-        GPT_IMAGEGEN_CODEX_MODEL: "gpt-6.1-sol",
+        // V2 run prefers PWD over the process working directory.
+        PWD: WORKDIR,
+        XDG_CONFIG_HOME,
+        OPENCODE_CONFIG_DIR: path.join(XDG_CONFIG_HOME, "opencode"),
+        OPENCODE_CONFIG: undefined,
+        OPENCODE_CONFIG_CONTENT: undefined,
+        OPENCODE_CONFIG_PROJECT_DISABLE: undefined,
+        OPENCODE_DISABLE_PROJECT_CONFIG: "1",
       },
     })
     const timer = setTimeout(() => {
@@ -93,11 +97,17 @@ function readPngDimensions(buf: Buffer): { width: number; height: number } {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
 }
 
-describe("gpt_imagegen e2e (subscription)", () => {
+// The color type sits in the IHDR chunk right after the bit depth. 6 means RGBA.
+function readPngColorType(buf: Buffer): number {
+  return buf[25]
+}
+
+describe("gpt_imagegen e2e", () => {
   beforeAll(async () => {
+    await runCommand("opencode", ["--version"])
     console.log(`WORKDIR: ${WORKDIR}`)
     console.log(`XDG_CONFIG_HOME: ${XDG_CONFIG_HOME}`)
-    await buildPlugin()
+    await runCommand("npm", ["run", "build"])
     await writeOpencodeConfig()
   })
 
@@ -107,14 +117,16 @@ describe("gpt_imagegen e2e (subscription)", () => {
       await runOpencode(
         `Use the gpt_imagegen tool to generate an image at character.png. ` +
           `Content: a man wearing a navy-blue samue and a red hachimaki headband, standing in a garden of cherry blossoms in full bloom. ` +
-          `Style: ${STYLE}. Size: 1024x1536 (portrait). Quality: medium.`,
+          `Style: ${STYLE}. Size: 1024x1536 (portrait).`,
       )
       const out = path.join(WORKDIR, "character.png")
       const buf = await assertPng(out)
       const { width, height } = readPngDimensions(buf)
-      expect(width).toBeGreaterThan(0)
-      expect(height).toBeGreaterThan(0)
-      console.log(`A: ${out} (${width}x${height})`)
+      expect(width).toBe(1024)
+      expect(height).toBe(1536)
+      // Without a background request, the plugin sends opaque and the backend returns RGB (color type 2).
+      expect(readPngColorType(buf)).toBe(2)
+      console.log(`A: ${out}`)
     },
     TEST_TIMEOUT_MS,
   )
@@ -123,17 +135,16 @@ describe("gpt_imagegen e2e (subscription)", () => {
     "B. woman landscape 1536x1024 (auto-versioned)",
     async () => {
       await runOpencode(
-        `Use only the gpt_imagegen tool to generate an image with out set to character.png. ` +
-          `The existing character.png is intentional: accept the plugin's auto-versioned output path and do not rename, move, delete, or overwrite any files. ` +
+        `Use the gpt_imagegen tool to generate an image at character.png. ` +
           `Content: a woman wearing a yellow yukata and holding a red wagasa parasol, standing in a garden at night with fireflies dancing around her. ` +
-          `Style: ${STYLE}. Size: 1536x1024 (landscape). Quality: medium.`,
+          `Style: ${STYLE}. Size: 1536x1024 (landscape).`,
       )
       const out = path.join(WORKDIR, "character-v2.png")
       const buf = await assertPng(out)
       const { width, height } = readPngDimensions(buf)
-      expect(width).toBeGreaterThan(0)
-      expect(height).toBeGreaterThan(0)
-      console.log(`B: ${out} (${width}x${height})`)
+      expect(width).toBe(1536)
+      expect(height).toBe(1024)
+      console.log(`B: ${out}`)
     },
     TEST_TIMEOUT_MS,
   )
@@ -142,16 +153,36 @@ describe("gpt_imagegen e2e (subscription)", () => {
     "C. compose two characters from A and B references",
     async () => {
       await runOpencode(
-        `Use only the gpt_imagegen tool to generate an image at together.png without inspecting or modifying the reference files. ` +
+        `Use the gpt_imagegen tool to generate an image at together.png. ` +
           `Pass ./character.png and ./character-v2.png in the images argument. ` +
           `Content: the man from Image 1 (navy samue + red hachimaki) and the woman from Image 2 (yellow yukata + red wagasa) standing side by side ` +
           `on the engawa veranda of an old Japanese house, smiling at the viewer. ` +
           `Preserve each character's outfit, hairstyle, and props exactly. ` +
-          `Style: ${STYLE}. Size: 2048x1152. Quality: medium.`,
+          `Style: ${STYLE}. Size: 1672x941.`,
       )
       const out = path.join(WORKDIR, "together.png")
-      await assertPng(out)
+      const buf = await assertPng(out)
+      const { width, height } = readPngDimensions(buf)
+      // The backend sometimes returns this size with an edge 1px off (e.g. 1672x940).
+      expect(Math.abs(width - 1672)).toBeLessThanOrEqual(1)
+      expect(Math.abs(height - 941)).toBeLessThanOrEqual(1)
       console.log(`C: ${out}`)
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "D. sticker with a transparent background",
+    async () => {
+      await runOpencode(
+        `Use the gpt_imagegen tool to generate an image at sticker.png. ` +
+          `Content: a sticker of a red paper lantern with a transparent background. ` +
+          `Style: ${STYLE}. Size: 1254x1254.`,
+      )
+      const out = path.join(WORKDIR, "sticker.png")
+      const buf = await assertPng(out)
+      expect(readPngColorType(buf)).toBe(6)
+      console.log(`D: ${out}`)
     },
     TEST_TIMEOUT_MS,
   )

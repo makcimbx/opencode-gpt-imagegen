@@ -23,14 +23,14 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "check": "biome check --write .",
-    "prebuild": "rm -rf dist",
-    "build": "bun build ./src/index.ts --outdir ./dist --target node --format esm --packages external && bun build ./src/mcp.ts --outdir ./dist --target node --format esm",
+    "lint": "biome ci .",
+    "fix": "biome check --write .",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && bun build ./src/index.ts --outdir ./dist --target node --format esm --packages external && bun build ./src/mcp.ts --outdir ./dist --target node --format esm",
     "test": "bun test tests/unit",
-    "test:e2e_subscription": "OPENCODE_MODEL=openai/gpt-6.1-sol bun test tests/e2e/subscription.test.ts",
-    "test:e2e_omniroute": "GPT_IMAGEGEN_AUTH_PROVIDER=omniroute bun test tests/e2e/omniroute.test.ts",
+    "test:e2e": "npm run test:e2e_subscription",
+    "test:e2e_subscription": "bun test tests/e2e/gpt_imagegen.test.ts",
+    "test:e2e_omniroute": "bun test tests/e2e/omniroute.test.ts",
     "version": "bun scripts/sync-plugin-version.ts && git add .claude-plugin/plugin.json",
-    "prepublishOnly": "bun run build",
     "release:patch": "bun scripts/prepare-release.ts patch",
     "release:minor": "bun scripts/prepare-release.ts minor",
     "release:major": "bun scripts/prepare-release.ts major"
@@ -65,27 +65,27 @@
   "bugs": {
     "url": "https://github.com/makcimbx/opencode-gpt-imagegen/issues"
   },
-  "peerDependencies": {
-    "@opencode-ai/plugin": "^1.18.29"
-  },
-  "peerDependenciesMeta": {
-    "@opencode-ai/plugin": {
-      "optional": true
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": ">=11.10.0"
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.14",
+    "@biomejs/biome": "^2.6.10",
     "@modelcontextprotocol/server": "^2.2.0",
-    "@opencode-ai/plugin": "^1.18.33",
-    "@opencode/plugin": "^2.0.26",
-    "@tsconfig/node22": "^22.0.6",
-    "@types/bun": "^1.4.2",
-    "typescript": "^7.0.2",
-    "zod": "^4.6.5"
+    "@opencode-ai/plugin": "^1.19.6",
+    "@opencode/plugin": "^2.4.6",
+    "@tsconfig/node22": "^22.0.7",
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
-    "eventsource-parser": "^4.1.1",
-    "file-type": "^22.1.1",
-    "xdg-basedir": "^5.1.0"
+    "file-type": "^22.0.1",
+    "xdg-basedir": "^5.1.0",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "zod": "$zod"
   }
 }

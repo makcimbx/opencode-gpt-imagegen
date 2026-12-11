@@ -55,14 +55,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
-      - run: bun install --frozen-lockfile
-      # npm validates bin paths before running prepublishOnly.
+      - run: npm ci
       - name: Build publish artifacts
-        run: bun run build
+        run: npm run build
       - name: Publish to npm
         run: |
           package_name="$(node -p "require('./package.json').name")"

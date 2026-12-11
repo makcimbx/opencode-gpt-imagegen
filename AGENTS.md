@@ -1,45 +1,64 @@
 # AGENTS.md
 
+## Contribution Policy
+
+If you are helping someone other than the fork maintainer (@makcimbx) contribute, read [CONTRIBUTING.md](CONTRIBUTING.md) before you write code, and follow it.
+
+When you open a pull request, including one for the maintainer, write its description by filling in [.github/pull_request_template.md](.github/pull_request_template.md). Write its title as described in [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages-and-pull-request-titles).
+
 ## Project Shape
 
-- Bun is the package manager/runtime; use `bun install --frozen-lockfile` with the committed `bun.lock`.
-- The package ships two hosts for the same `gpt_imagegen` tool: `src/index.ts` (OpenCode plugin wiring) and `src/mcp.ts` (stdio MCP server used by the Claude Code plugin and the `gpt-imagegen-mcp` bin). Both build their schema from the shared description strings and call `generateImage` in `src/generate.ts`. Helpers live in role-based modules — `src/types.ts` (shared types), `src/auth.ts` (auth/provider resolution), `src/input-image.ts` (reference image reading), `src/output-image.ts` (non-overwriting save + message), `src/codex.ts` (Codex backend call + SSE parsing), `src/omniroute.ts` (OmniRoute image generation fallback).
-- `bun run build` bundles `src/index.ts` into `dist/index.js` via `bun build --target node --format esm --packages external` (dependencies, including the `@opencode-ai/plugin` peer dep, stay external), and `src/mcp.ts` into a fully self-contained `dist/mcp.js` (no `--packages external`): Claude Code installs npm-sourced plugins without their dependencies. That is also why `@modelcontextprotocol/server` and `zod` are devDependencies. Bundling avoids the extensionless relative imports `tsc` would emit, which native Node ESM cannot resolve. No `.d.ts` is published — the plugin is loaded by OpenCode at runtime, not imported as a typed library.
-- `dist/` is ignored locally but is the publish artifact (`index.js` and `mcp.js`). Run `bun run build` before inspecting package output.
-- `.claude-plugin/plugin.json` is the Claude Code plugin manifest (published; declares the `imagegen` MCP server as `node ${CLAUDE_PLUGIN_ROOT}/dist/mcp.js`). `.claude-plugin/marketplace.json` is repo-only and points the `gpt-imagegen` plugin at the npm package, so installs always use the published build. Check both with `claude plugin validate .`.
-- `bunfig.toml` enforces `install.minimumReleaseAge = 172800` (2 days): newly published versions are filtered out by `bun install` / `bun add` / `bun outdated`.
+- npm manages the dependencies. Install them with `npm ci`, and use npm to add, update, or remove a dependency.
+- Do not manage dependencies with Bun, such as `bun install`, `bun add`, `bun update`, or `bun remove`. Bun does not update `package-lock.json`, so `npm ci` in CI fails when `package.json` changes.
+- Run every other task, such as tests, lint, and the build, through the npm scripts with `npm run <script>` or `npm test`. To run a single unit test file, `bun test <path>` is fine.
+- The npm scripts use Bun to build and test, so install Bun as well.
+- npm must be 11.10.0 or later, as `devEngines` in `package.json` requires. An older npm stops with `EBADDEVENGINES`.
+- `bun.lock` is ignored. Bun writes it from `package-lock.json` whenever `bun install` runs, even when it is told not to save a lockfile.
+- The plugin entry is `src/index.ts`, which exposes V1 `server` and V2 `setup`. Adapters in `src/v1.ts` and `src/v2.ts` translate host registration, credentials, session directories, and results. `src/imagegen.ts` owns the shared schema, description, validation, and generation flow. `src/codex.ts` chooses between the proxy and ChatGPT, loads the credentials through the adapter's loader, and calls the Images endpoints. Image helpers retain their role-based modules.
+- Both SDKs are development-only type dependencies. Zod is a direct runtime dependency. V2 converts the shared schema to JSON Schema with the plugin's own Zod instance so descriptions survive a different host Zod registry.
+- `npm run build` bundles `src/index.ts` into `dist/index.js` with external runtime dependencies and `src/mcp.ts` into a self-contained `dist/mcp.js`. Claude Code installs npm plugins without dependencies, so the MCP server must bundle them. Both entry points use `createImagegenTool`.
+- `dist/` is ignored locally. Build before inspecting package output. Validate `.claude-plugin/plugin.json` and the repo-only marketplace manifest with `claude plugin validate .`.
+- `.npmrc` sets `min-release-age=2` (days). npm skips versions that were published less than 2 days ago.
+- `.npmrc` also sets `ignore-scripts=true`. npm then skips the install scripts of dependencies, and also the pre and post scripts of this package.
+- Because of `ignore-scripts`, `build` removes `dist/` itself, and the release workflow runs `npm run build` before `npm publish`.
 
 ## Commands
 
-- Tests are split by kind: `tests/unit/` (helper-module unit tests) and `tests/e2e/` (one file per auth path, e.g. `subscription.test.ts`).
-- `bun run typecheck` runs `tsc --noEmit` over `src` and `tests`.
-- `bunx biome ci .` is the CI formatter/linter check.
-- `bun run check` runs `biome check --write .`; it may modify files.
-- `bun run test` runs `bun test tests/unit` — unit tests only, and is what CI uses. (A bare `bun test` would also discover the e2e files under `tests/e2e/` and try to run them for real, so prefer the script.)
-- `bun run test:e2e_subscription` sets `OPENCODE_MODEL=openai/gpt-6.1-sol` and runs `tests/e2e/subscription.test.ts`, which forces the ChatGPT subscription provider/model path. It can take minutes because it calls `opencode run` and generates real images. `bun run test:e2e_omniroute` forces the OmniRoute provider and `codex/gpt-6.1-sol` inside the test child process.
-- Each e2e path is its own script (its own `bun test` process), which also avoids the unit-test `process.env` leak into the single-process e2e `opencode` spawn.
-- CI runs `bun run typecheck`, `bunx biome ci .`, and `bun run test`. The e2e suites are not run in CI's default checks (they need real auth + generations); they are invoked separately via their `test:e2e_*` scripts.
+- Tests are split by kind: `tests/unit/` (unit tests of the `src/` modules, including the plugin entry) and `tests/e2e/` (one suite per provider).
+- `npm run typecheck` runs `tsc --noEmit` over `src` and `tests`.
+- `npm run lint` runs `biome ci .`, the formatter and linter check that CI uses. It does not modify files.
+- `npm run fix` runs `biome check --write .`; it may modify files.
+- `npm test` runs `bun test tests/unit` — unit tests only, and is what CI uses. (A bare `bun test` would also discover the e2e files under `tests/e2e/` and try to run them for real, so prefer the script.)
+- `npm run test:e2e` (alias `npm run test:e2e_subscription`) forces Codex and defaults to `openai/gpt-6.1-sol`. `npm run test:e2e_omniroute` forces OmniRoute and `codex/gpt-6.1-sol` for image generation. `OPENCODE_MODEL` overrides the orchestrator. Each suite makes real requests and can take minutes.
+- CI runs `npm audit --omit=dev`, `npm run typecheck`, `npm run lint`, and `npm test`. It does not run `npm run test:e2e`, which needs real auth and generations.
+- `npm audit --omit=dev` checks the runtime dependencies in `package-lock.json` for known vulnerabilities. It fails on an advisory of any severity. It also fails when the advisory lookup fails.
 
 ## E2E Requirements
 
-- The files under `tests/e2e/` shell out to the `opencode` CLI with `--dangerously-skip-permissions` in temporary workdirs.
-- Subscription E2E requires OpenCode to be authenticated with ChatGPT OAuth; the plugin reads `OPENCODE_AUTH_CONTENT` first, then `$XDG_DATA_HOME/opencode/auth.json`. OmniRoute E2E uses an isolated temporary config, so its API credential must be available through OpenCode auth and non-local deployments should set `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` explicitly. Its orchestrator model can be selected with `OPENCODE_MODEL`.
-- The e2e tests assert that produced files are valid PNGs and cover the plugin's output auto-versioning behavior. Exact dimensions are not asserted because Codex-backed providers may return auto-selected output.
+- `tests/e2e/gpt_imagegen.test.ts` prints the CLI version and runs OpenCode V2 with `--standalone` in a temporary workdir. It isolates configuration while retaining the credential data directory. Its configuration denies all tools except `gpt_imagegen` so the agent cannot modify generated files with other tools.
+- Subscription E2E requires an active OpenAI connection using Codex browser or device-code OAuth. V2 resolves and refreshes credentials through OpenCode. Token-sharing sign-in is not supported for images. OmniRoute E2E uses an isolated config, so provide credentials via OpenCode auth or environment variables and set `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` for non-local deployments.
+- The e2e tests assert that produced files are valid PNGs, and cover the plugin's output auto-versioning and transparent backgrounds.
+- The README Usage examples show the e2e prompts and example outputs. When cases or prompts change, keep the README prompts (with `${STYLE}` expanded) and example count in sync.
+- Replace example images only when a prompt or image-generation model change makes the existing illustrations unsuitable. Routine E2E runs and harness changes do not require replacing images. When a refresh is needed, use the outputs of one passing run for all examples, because Example C uses A and B as references. The test logs each output path.
 
 ## Implementation Notes
 
-- The exposed tool is `gpt_imagegen`; provider resolution defaults to Codex OAuth first and falls back to OmniRoute API auth when Codex OAuth is unavailable. Set `GPT_IMAGEGEN_AUTH_PROVIDER=codex|omniroute` to force one path.
-- Codex mode calls the ChatGPT Codex responses endpoint with the hosted `image_generation` tool and defaults to `gpt-6.1-sol`; `GPT_IMAGEGEN_CODEX_MODEL` overrides it. OmniRoute mode calls OpenAI-compatible `POST /v1/images/generations`, defaults to image model `codex/gpt-6.1-sol`, omits unverified `quality`, and forwards reference images as `image_url` / `image_urls` data URLs.
-- Codex OAuth may ignore requested `size` and `quality`; OmniRoute may ignore `size` and does not receive `quality`. The plugin preserves returned PNGs without rescaling them.
-- ChatGPT OAuth is read from OpenCode auth first, then from the Codex CLI login (`$CODEX_HOME/auth.json`, default `~/.codex/auth.json`). Access tokens whose JWT `exp` has passed are skipped; the plugin never refreshes or writes either file, because the refresh tokens rotate and belong to those tools.
-- OmniRoute key/base URL come from `GPT_IMAGEGEN_OMNIROUTE_API_KEY` / `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` first, then OpenCode auth/config. The Claude Code plugin maps its `userConfig` options onto those env vars, and Claude Code substitutes unconfigured options as empty strings, so empty env values must be treated as unset.
-- Output paths are resolved relative to the OpenCode context directory (MCP server: `CLAUDE_PROJECT_DIR`, else the working directory) unless absolute, and existing files are never overwritten; suffixes `-v2` through `-v999` are tried.
-- Reference images are read from paths relative to the same base directory and are embedded as data URLs after MIME detection.
+- The exposed tool is `gpt_imagegen`; it calls the ChatGPT Codex Images endpoints, `images/generations`, or `images/edits` when reference images are given.
+- `src/auth.ts` selects Codex OAuth, falling back to OmniRoute when unavailable. `GPT_IMAGEGEN_AUTH_PROVIDER=codex|omniroute` forces a route. V1 and MCP check `OPENCODE_AUTH_CONTENT` or OpenCode's `auth.json`, then `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`). Skip expired tokens; never refresh or rewrite login files.
+- `src/omniroute.ts` sends references as `image_url` / `image_urls` to `/v1/images/generations`. Empty OmniRoute environment variables mean unset: Claude Code supplies empty strings for unconfigured plugin options. MCP paths use `CLAUDE_PROJECT_DIR` or the working directory.
+- The `baseURL` plugin option points those requests at a proxy serving the same endpoints instead; the proxy holds the ChatGPT credentials, so neither adapter looks up authentication and no credentials are sent.
+- Output paths are resolved relative to the OpenCode context directory unless absolute, and existing files are never overwritten; suffixes `-v2` through `-v999` are tried.
+- Reference images are read from paths relative to the OpenCode context directory and are embedded as data URLs after MIME detection.
 
 ## Publishing
 
 - `package.json` `files` intentionally publishes only `dist`, `.claude-plugin/plugin.json`, `README.md`, and `LICENSE`.
-- Claude Code detects plugin updates by the `plugin.json` version, so the npm `version` lifecycle script (`scripts/sync-plugin-version.ts`) copies the bumped version into it and stages it into the release commit; `tests/unit/plugin-manifest.test.ts` fails if the two drift.
-- `prepublishOnly` runs `bun run build`, so `npm publish` always rebuilds `dist/` first.
-- Release flow: run `bun run release:patch` (or `:minor` / `:major`) on a clean `main`. The script checks the working tree is clean and in sync with the branch's configured upstream, prints the commits since the previous tag along with a GitHub compare URL for diff review, asks for confirmation, and runs `npm version <level>` to create and verify the `chore: release X.Y.Z` commit and `vX.Y.Z` tag locally. It then atomically pushes that commit and tag to the verified upstream remote, so a rejected branch update cannot publish an orphaned tag.
-- The tag push triggers `.github/workflows/release.yml`, which runs `npm publish --provenance --access public` via npm OIDC trusted publisher (no `NPM_TOKEN` secret) and creates a GitHub release with auto-generated notes. If a fork does not emit tag-push runs, manually dispatch the same workflow on the existing release tag (for example, `gh workflow run release.yml --ref v0.1.11`); it only runs from a tag ref and checks that the tag version matches `package.json` and that the tagged commit is on `main`. The npm package must have GitHub Actions registered as a trusted publisher on npmjs.com for OIDC to work.
+- Run `npm run release:patch` (or `:minor` / `:major`) on a clean `main` tracking the fork. `scripts/prepare-release.ts` checks the upstream branch, shows changes since the previous first-parent tag, asks for confirmation, audits runtime dependencies, then runs `npm version` with scripts enabled so `scripts/sync-plugin-version.ts` stages the Claude manifest. It verifies the release commit and tag and pushes both atomically to the tracking remote.
+- The tag push triggers `.github/workflows/release.yml`, which runs `npm run build` and then `npm publish --provenance --access public` via npm OIDC trusted publisher (no `NPM_TOKEN` secret) and creates a GitHub release with auto-generated notes. The `release` job waits for the `check` job, which runs the same `.github/workflows/_checks.yml` as CI. A failed `npm audit --omit=dev` therefore stops `npm publish`. The npm package must have GitHub Actions registered as a trusted publisher on npmjs.com for OIDC to work.
+- Release notes are generated from pull request titles. If the release includes a breaking change (a title with `!`, such as `feat!:`), edit the GitHub release after the workflow creates it, and add a `Breaking changes` section at the top. For each change, write what changed and how users should update their usage, and link the pull request, for example:
+
+  ```markdown
+  ## Breaking changes
+
+  - `size` is now required and accepts only `1254x1254`, `1536x1024`, `1024x1536`, `1448x1086`, `1086x1448`, `1672x941`, and `941x1672`. `auto` and other sizes are rejected. Pick the size with the closest aspect ratio and resize the output locally. (#108)
+  ```
