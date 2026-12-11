@@ -9,7 +9,7 @@ import { loadAuthData, loadOpenAIAuth as loadV1Auth } from "./v1-auth"
 export class UnsupportedSignIn extends Error {}
 
 const DEFAULT_OMNIROUTE_BASE_URL = "http://localhost:20128/v1"
-const DEFAULT_OMNIROUTE_MODEL = "codex/gpt-6.1-sol"
+const DEFAULT_OMNIROUTE_MODEL = "codex/gpt-image-2"
 
 export type OmniRouteSettings = { key?: string; baseURL?: string }
 

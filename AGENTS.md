@@ -29,7 +29,7 @@ When you open a pull request, including one for the maintainer, write its descri
 - `npm run lint` runs `biome ci .`, the formatter and linter check that CI uses. It does not modify files.
 - `npm run fix` runs `biome check --write .`; it may modify files.
 - `npm test` runs `bun test tests/unit` — unit tests only, and is what CI uses. (A bare `bun test` would also discover the e2e files under `tests/e2e/` and try to run them for real, so prefer the script.)
-- `npm run test:e2e` (alias `npm run test:e2e_subscription`) forces Codex and defaults to `openai/gpt-6.1-sol`. `npm run test:e2e_omniroute` forces OmniRoute and `codex/gpt-6.1-sol` for image generation. `OPENCODE_MODEL` overrides the orchestrator. Each suite makes real requests and can take minutes.
+- `npm run test:e2e` (alias `npm run test:e2e_subscription`) forces Codex and defaults to `openai/gpt-6.1-sol`. `npm run test:e2e_omniroute` forces OmniRoute with its default image model (`codex/gpt-image-2`). `OPENCODE_MODEL` overrides the orchestrator. Each suite makes real requests and can take minutes.
 - CI runs `npm audit --omit=dev`, `npm run typecheck`, `npm run lint`, and `npm test`. It does not run `npm run test:e2e`, which needs real auth and generations.
 - `npm audit --omit=dev` checks the runtime dependencies in `package-lock.json` for known vulnerabilities. It fails on an advisory of any severity. It also fails when the advisory lookup fails.
 
@@ -45,7 +45,7 @@ When you open a pull request, including one for the maintainer, write its descri
 
 - The exposed tool is `gpt_imagegen`; it calls the ChatGPT Codex Images endpoints, `images/generations`, or `images/edits` when reference images are given.
 - `src/auth.ts` selects Codex OAuth, falling back to OmniRoute when unavailable. `GPT_IMAGEGEN_AUTH_PROVIDER=codex|omniroute` forces a route. V1 and MCP check `OPENCODE_AUTH_CONTENT` or OpenCode's `auth.json`, then `$CODEX_HOME/auth.json` (default `~/.codex/auth.json`). Skip expired tokens; never refresh or rewrite login files.
-- `src/omniroute.ts` sends references as `image_url` / `image_urls` to `/v1/images/generations`. Empty OmniRoute environment variables mean unset: Claude Code supplies empty strings for unconfigured plugin options. MCP paths use `CLAUDE_PROJECT_DIR` or the working directory.
+- `src/omniroute.ts` sends Codex references to `/v1/images/edits` as `images: [{ image_url }]`. Other routes use `image_url` / `image_urls` on `/v1/images/generations`. Empty OmniRoute environment variables mean unset: Claude Code supplies empty strings for unconfigured plugin options. MCP paths use `CLAUDE_PROJECT_DIR` or the working directory.
 - The `baseURL` plugin option points those requests at a proxy serving the same endpoints instead; the proxy holds the ChatGPT credentials, so neither adapter looks up authentication and no credentials are sent.
 - Output paths are resolved relative to the OpenCode context directory unless absolute, and existing files are never overwritten; suffixes `-v2` through `-v999` are tried.
 - Reference images are read from paths relative to the OpenCode context directory and are embedded as data URLs after MIME detection.

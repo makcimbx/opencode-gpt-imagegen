@@ -57,7 +57,7 @@ async function runOpencode(prompt: string): Promise<void> {
         OPENCODE_CONFIG_PROJECT_DISABLE: undefined,
         OPENCODE_DISABLE_PROJECT_CONFIG: "1",
         GPT_IMAGEGEN_AUTH_PROVIDER: "omniroute",
-        GPT_IMAGEGEN_OMNIROUTE_MODEL: "codex/gpt-6.1-sol",
+        GPT_IMAGEGEN_OMNIROUTE_MODEL: undefined,
       },
     })
     const timer = setTimeout(() => {

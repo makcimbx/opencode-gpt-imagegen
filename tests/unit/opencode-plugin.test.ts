@@ -102,12 +102,13 @@ test("V2 falls back from an API-key OpenAI connection to OmniRoute using live pr
     key: (connection as { name: string }).name === "omniroute" ? "omni-v2-key" : "openai-api-key",
   }))
   const fetchMock = mock(async (_url: unknown, _init: RequestInit) =>
-    Response.json({ data: [{ b64_json: PNG_BASE64 }] }),
+    Response.json({ data: [{ b64_json: PNG_BASE64 }], usage: { output_tokens: 1158 } }),
   )
   globalThis.fetch = fetchMock as unknown as typeof fetch
   await plugin.setup(host.ctx)
   const result = await host.tools[0].execute(args, invocation)
   expect(result.metadata?.provider).toBe("omniroute")
+  expect(result.content).toContain("output_tokens: 1158")
   expect(host.getProvider).toHaveBeenCalledWith({ providerID: "omniroute", location: { directory } })
   expect(fetchMock.mock.calls[0][0]).toBe("https://omni.example/v1/images/generations")
   expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ Authorization: "Bearer omni-v2-key" })

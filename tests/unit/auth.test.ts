@@ -177,7 +177,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "env-key",
       baseURL: "https://env.example/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -191,7 +191,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "auth-key",
       baseURL: "http://localhost:20128/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -201,7 +201,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "omni-key",
       baseURL: "http://localhost:20128/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -216,7 +216,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "cfg-key",
       baseURL: "https://llm.example/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -237,7 +237,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "auth-key",
       baseURL: "https://llm.example/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -252,7 +252,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "v2-key",
       baseURL: "https://v2.example/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -271,7 +271,7 @@ describe("loadOmniRouteAuth", () => {
       type: "api",
       key: "wrapper-key",
       baseURL: "https://v2.example/v1",
-      model: "codex/gpt-6.1-sol",
+      model: "codex/gpt-image-2",
     })
   })
 
@@ -292,7 +292,7 @@ describe("loadOmniRouteAuth", () => {
     process.env.OPENCODE_AUTH_CONTENT = JSON.stringify({ omniroute: { type: "api", key: "auth-key" } })
     process.env.GPT_IMAGEGEN_OMNIROUTE_MODEL = "  "
 
-    expect((await loadOmniRouteAuth())?.model).toBe("codex/gpt-6.1-sol")
+    expect((await loadOmniRouteAuth())?.model).toBe("codex/gpt-image-2")
   })
 
   test("normalizes base URLs without duplicate /v1", () => {
@@ -317,7 +317,7 @@ describe("resolveImageProvider", () => {
 
     expect(await resolveImageProvider()).toEqual({
       kind: "omniroute",
-      auth: { type: "api", key: "omni-key", baseURL: "http://localhost:20128/v1", model: "codex/gpt-6.1-sol" },
+      auth: { type: "api", key: "omni-key", baseURL: "http://localhost:20128/v1", model: "codex/gpt-image-2" },
     })
   })
 
@@ -339,7 +339,7 @@ describe("resolveImageProvider", () => {
 
     expect(await resolveImageProvider()).toEqual({
       kind: "omniroute",
-      auth: { type: "api", key: "omni-key", baseURL: "http://localhost:20128/v1", model: "codex/gpt-6.1-sol" },
+      auth: { type: "api", key: "omni-key", baseURL: "http://localhost:20128/v1", model: "codex/gpt-image-2" },
     })
   })
 

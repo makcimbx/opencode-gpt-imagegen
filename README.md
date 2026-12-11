@@ -67,9 +67,11 @@ If no supported credentials are available, the plugin tries OmniRoute. It does n
 | --------------------------------- | ----------------------------------------------------------------------------------- |
 | `GPT_IMAGEGEN_OMNIROUTE_API_KEY`  | Overrides the active `omniroute` integration, OpenCode auth and configured API keys |
 | `GPT_IMAGEGEN_OMNIROUTE_BASE_URL` | Overrides the configured endpoint; default `http://localhost:20128/v1`              |
-| `GPT_IMAGEGEN_OMNIROUTE_MODEL`    | Image model route; default `codex/gpt-6.1-sol`                                      |
+| `GPT_IMAGEGEN_OMNIROUTE_MODEL`    | Image model route; default `codex/gpt-image-2`                                      |
 
-The plugin reads `baseURL` and `apiKey` from V2 `providers.omniroute.settings`, V1 `provider.omniroute.options`, or OmniRoute wrapper plugin options. File-based lookups use the global OpenCode config. OmniRoute requests use `POST /v1/images/generations` with the requested size, optional background, and `image_url` / `image_urls` data URLs for references. Support depends on the selected route.
+The plugin reads `baseURL` and `apiKey` from V2 `providers.omniroute.settings`, V1 `provider.omniroute.options`, or OmniRoute wrapper plugin options. File-based lookups use the global OpenCode config. Codex requests with references use `POST /v1/images/edits`. Other requests use `POST /v1/images/generations` with `image_url` / `image_urls` for references.
+
+OmniRoute's `codex/gpt-image-*` routes use the same size and aspect ratio instructions as direct Codex. The plugin reports `usage.output_tokens` and `quality` when returned. Other routes receive the requested size directly. If your OmniRoute version lacks the dedicated Images routes, set `GPT_IMAGEGEN_OMNIROUTE_MODEL=codex/gpt-6.1-sol` to use the previous route.
 
 ### Sending requests through a proxy
 

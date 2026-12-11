@@ -1,29 +1,31 @@
 import { Buffer } from "node:buffer"
+import { codexImageOptions, type ImageResult, type ImagesResponse, imageResult } from "./codex"
+import type { ImageSize } from "./size"
 import type { OmniRouteAuth } from "./types"
-
-type OmniRouteImageGenerationResponse = {
-  data?: Array<{ b64_json?: unknown; url?: unknown }>
-}
 
 export async function callViaOmniRoute(
   auth: OmniRouteAuth,
-  args: { prompt: string; size?: string; background?: string | null },
+  args: { prompt: string; size: ImageSize; background?: string | null },
   inputImageDataUrls: string[],
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<ImageResult> {
+  const isCodexEdit = auth.model.startsWith("codex/") && inputImageDataUrls.length > 0
+  // OmniRoute's Codex edit handler forwards the prompt but can drop the background field.
+  const prompt = isCodexEdit && args.background ? `${args.prompt} Background: ${args.background}.` : args.prompt
   const body: Record<string, unknown> = {
     model: auth.model,
-    prompt: args.prompt,
     response_format: "b64_json",
-    ...(args.size ? { size: args.size } : {}),
+    ...(auth.model.startsWith("codex/gpt-image-") ? codexImageOptions(prompt, args.size) : { prompt, size: args.size }),
     ...(args.background ? { background: args.background } : {}),
   }
-  if (inputImageDataUrls.length > 0) {
+  if (isCodexEdit) {
+    body.images = inputImageDataUrls.map((image_url) => ({ image_url }))
+  } else if (inputImageDataUrls.length > 0) {
     body.image_url = inputImageDataUrls[0]
     body.image_urls = inputImageDataUrls
   }
 
-  const res = await fetch(`${auth.baseURL}/images/generations`, {
+  const res = await fetch(`${auth.baseURL}/images/${isCodexEdit ? "edits" : "generations"}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -38,9 +40,9 @@ export async function callViaOmniRoute(
     throw new Error(`omniroute image generation request failed: ${res.status} ${detail.slice(0, 500)}`)
   }
 
-  const json = (await res.json()) as OmniRouteImageGenerationResponse
+  const json = (await res.json()) as ImagesResponse
   const image = json.data?.[0]
-  if (typeof image?.b64_json === "string" && image.b64_json) return image.b64_json
+  if (typeof image?.b64_json === "string" && image.b64_json) return imageResult(image.b64_json, json)
 
   if (typeof image?.url === "string") {
     const imageRes = await fetch(image.url, { signal })
@@ -48,7 +50,7 @@ export async function callViaOmniRoute(
       const detail = await imageRes.text().catch(() => "")
       throw new Error(`omniroute image download failed: ${imageRes.status} ${detail.slice(0, 500)}`)
     }
-    return Buffer.from(await imageRes.arrayBuffer()).toString("base64")
+    return imageResult(Buffer.from(await imageRes.arrayBuffer()).toString("base64"), json)
   }
 
   throw new Error("no image data returned by omniroute image generation endpoint")

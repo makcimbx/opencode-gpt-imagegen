@@ -116,16 +116,15 @@ export function createImagegenTool(
       const provider = connection.baseURL
         ? undefined
         : await resolveImageProvider({ openai, omniroute: omniroute && (() => omniroute(directory)) })
-      if (provider?.kind === "omniroute") {
-        const base64 = await callViaOmniRoute(provider.auth, args, images, signal)
-        return { ...(await saveGeneratedImage(args.out, directory, base64)), provider: provider.kind }
-      }
-      const { base64, ...details } = await requestCodexImage(
-        connection,
-        async () => provider?.auth,
-        { prompt: args.prompt, size: args.size, background: args.background ?? "opaque", images },
-        signal,
-      )
+      const { base64, ...details } =
+        provider?.kind === "omniroute"
+          ? await callViaOmniRoute(provider.auth, args, images, signal)
+          : await requestCodexImage(
+              connection,
+              async () => provider?.auth,
+              { prompt: args.prompt, size: args.size, background: args.background ?? "opaque", images },
+              signal,
+            )
 
       return {
         ...(await saveGeneratedImage(args.out, directory, base64, details)),
