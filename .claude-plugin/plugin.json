@@ -1,6 +1,6 @@
 {
   "name": "gpt-imagegen",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Generate raster images and looping GIFs through ChatGPT/Codex OAuth or OmniRoute, with reference images and non-overwriting output.",
   "homepage": "https://github.com/makcimbx/opencode-gpt-imagegen#readme",
   "repository": "https://github.com/makcimbx/opencode-gpt-imagegen",
