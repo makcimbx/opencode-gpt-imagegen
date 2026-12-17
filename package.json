@@ -43,7 +43,6 @@
     "claude-code-plugin",
     "mcp",
     "openai",
-    "gpt-image-2",
     "gpt-image",
     "image-generation",
     "image-editing",
@@ -72,11 +71,11 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@modelcontextprotocol/server": "^2.2.0",
     "@opencode-ai/plugin": "^1.19.6",
-    "@opencode/plugin": "^2.4.6",
-    "@tsconfig/node22": "^22.0.7",
+    "@opencode/plugin": "^2.5.1",
+    "@tsconfig/node22": "^22.0.8",
     "@types/bun": "^1.4.5",
     "typescript": "^7.0.2"
   },

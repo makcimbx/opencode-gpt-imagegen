@@ -4,7 +4,7 @@ Generate PNGs in [OpenCode](https://opencode.ai) and [Claude Code](https://claud
 
 > **Migrating from 0.3.1:** `size` is required. Choose one of [seven sizes](#sizes). Remove `quality` and `GPT_IMAGEGEN_CODEX_MODEL`: the Codex Images backend selects the model and quality. You can now set `background: "transparent"`.
 
-<p align="center"><img src="./ogp.png" alt="opencode-gpt-imagegen × gpt-image-2" /></p>
+<p align="center"><img src="./ogp.png" alt="opencode-gpt-imagegen" /></p>
 
 [![OpenCode plugin](https://img.shields.io/badge/OpenCode-plugin-blue.svg)](https://opencode.ai/docs/plugins/)
 [![npm version](https://img.shields.io/npm/v/@makcimbx/opencode-gpt-imagegen.svg)](https://www.npmjs.com/package/@makcimbx/opencode-gpt-imagegen)
