@@ -1,11 +1,11 @@
 {
   "name": "gpt-imagegen",
   "version": "0.5.0",
-  "description": "Generate raster images through ChatGPT/Codex OAuth or OmniRoute, with reference images and non-overwriting PNG output.",
+  "description": "Generate raster images and looping GIFs through ChatGPT/Codex OAuth or OmniRoute, with reference images and non-overwriting output.",
   "homepage": "https://github.com/makcimbx/opencode-gpt-imagegen#readme",
   "repository": "https://github.com/makcimbx/opencode-gpt-imagegen",
   "license": "MIT",
-  "keywords": ["image-generation", "chatgpt", "codex", "omniroute", "mcp"],
+  "keywords": ["image-generation", "gif", "chatgpt", "codex", "omniroute", "mcp"],
   "mcpServers": {
     "imagegen": {
       "command": "node",

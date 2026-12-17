@@ -2,6 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/server"
 import { serveStdio } from "@modelcontextprotocol/server/stdio"
 import { version } from "../package.json"
+import { createGifgenTool } from "./gifgen"
 import { createImagegenTool } from "./imagegen"
 
 // Claude Code passes the project root as CLAUDE_PROJECT_DIR; other MCP clients start the server inside it.
@@ -18,6 +19,18 @@ serveStdio(() => {
     },
     async (args) => {
       const { message } = await imagegen.execute(args, projectDir)
+      return { content: [{ type: "text", text: message }] }
+    },
+  )
+  const gifgen = createGifgenTool(undefined)
+  server.registerTool(
+    "gpt_gifgen",
+    {
+      description: gifgen.description,
+      inputSchema: gifgen.schema,
+    },
+    async (args) => {
+      const { message } = await gifgen.execute(args, projectDir)
       return { content: [{ type: "text", text: message }] }
     },
   )

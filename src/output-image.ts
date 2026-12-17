@@ -28,11 +28,24 @@ export async function pickNonOverwritePath(requested: string, maxVersion = MAX_O
   )
 }
 
-type PixelSize = { width: number; height: number }
+export type PixelSize = { width: number; height: number }
 
 // The width and height sit at fixed offsets in the IHDR chunk, which always follows the 8-byte PNG signature.
 function readPngSize(png: Buffer): PixelSize {
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+}
+
+export function versionNote(savedPath: string, requestedPath: string, noun: string): string {
+  return savedPath !== requestedPath
+    ? ` (the requested path ${requestedPath} already existed; the new ${noun} was versioned to avoid overwriting it)`
+    : ""
+}
+
+export function generationNote(details?: ImageGenerationDetails): string {
+  const fields = []
+  if (details?.quality) fields.push(`quality: ${details.quality}`)
+  if (details?.outputTokens !== undefined) fields.push(`output_tokens: ${details.outputTokens}`)
+  return fields.length ? ` (${fields.join(", ")})` : ""
 }
 
 // The pixel size is reported because the backend can return an edge 1px off from the requested size.
@@ -42,15 +55,7 @@ export function buildSavedMessage(
   size: PixelSize,
   details?: ImageGenerationDetails,
 ): string {
-  const versionNote =
-    savedPath !== requestedPath
-      ? ` (the requested path ${requestedPath} already existed; the new image was versioned to avoid overwriting it)`
-      : ""
-  const fields = []
-  if (details?.quality) fields.push(`quality: ${details.quality}`)
-  if (details?.outputTokens !== undefined) fields.push(`output_tokens: ${details.outputTokens}`)
-  const generationNote = fields.length ? ` (${fields.join(", ")})` : ""
-  return `Generated image saved to ${savedPath}${versionNote}. The image is ${size.width}x${size.height} pixels${generationNote}.`
+  return `Generated image saved to ${savedPath}${versionNote(savedPath, requestedPath, "image")}. The image is ${size.width}x${size.height} pixels${generationNote(details)}.`
 }
 
 async function isDirectory(p: string): Promise<boolean> {
@@ -61,7 +66,7 @@ async function isDirectory(p: string): Promise<boolean> {
   }
 }
 
-async function ensureDir(dir: string): Promise<void> {
+export async function ensureDir(dir: string): Promise<void> {
   try {
     await fs.mkdir(dir, { recursive: true })
   } catch (e) {

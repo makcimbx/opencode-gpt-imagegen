@@ -18,3 +18,5 @@ export type ImagegenResult = {
   versioned: boolean
   message: string
 }
+
+export type GifgenResult = ImagegenResult & { sheetPath: string }

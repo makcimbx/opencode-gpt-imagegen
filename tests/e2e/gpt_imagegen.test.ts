@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { parseGif } from "../unit/fixtures"
 
 const WORKDIR = await mkdtemp(path.join(os.tmpdir(), "qa-imagegen-work-"))
 const XDG_CONFIG_HOME = await mkdtemp(path.join(os.tmpdir(), "qa-imagegen-cfg-"))
@@ -18,6 +19,8 @@ async function runCommand(command: string, args: string[]): Promise<void> {
     const proc = spawn(command, args, {
       cwd: REPO_DIR,
       stdio: "inherit",
+      // Windows can only start npm's .cmd shim through a shell. These arguments need no quoting.
+      shell: process.platform === "win32",
     })
     proc.on("error", reject)
     proc.on("close", (code) => {
@@ -38,6 +41,7 @@ async function writeOpencodeConfig(): Promise<void> {
     permissions: [
       { action: "*", resource: "*", effect: "deny" },
       { action: "gpt_imagegen", resource: "*", effect: "allow" },
+      { action: "gpt_gifgen", resource: "*", effect: "allow" },
     ],
   }
   await writeFile(path.join(cfgDir, "opencode.jsonc"), JSON.stringify(config, null, 2))
@@ -183,6 +187,30 @@ describe("gpt_imagegen e2e", () => {
       const buf = await assertPng(out)
       expect(readPngColorType(buf)).toBe(6)
       console.log(`D: ${out}`)
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "E. looping GIF from a 6-frame sprite sheet",
+    async () => {
+      await runOpencode(
+        `Use the gpt_gifgen tool to generate an animated GIF at shiba.gif. ` +
+          `Content: a small shiba inu dog with a red bandana trotting to the right, side view, full body. ` +
+          `Style: ${STYLE}. Frames: 6.`,
+      )
+      const out = path.join(WORKDIR, "shiba.gif")
+      expect(existsSync(out)).toBe(true)
+      const gif = parseGif(await readFile(out))
+      // 6 frames are cut from a 3x2 grid on a 1536x1024 sheet.
+      expect([gif.width, gif.height]).toEqual([512, 512])
+      expect(gif.frames).toHaveLength(6)
+      expect(gif.loopCount).toBe(0)
+      const sheet = await assertPng(path.join(WORKDIR, "shiba-sheet.png"))
+      const { width, height } = readPngDimensions(sheet)
+      expect(Math.abs(width - 1536)).toBeLessThanOrEqual(1)
+      expect(Math.abs(height - 1024)).toBeLessThanOrEqual(1)
+      console.log(`E: ${out}`)
     },
     TEST_TIMEOUT_MS,
   )

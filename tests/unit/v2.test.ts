@@ -5,9 +5,10 @@ import path from "node:path"
 import type { Context } from "@opencode/plugin/promise/plugin"
 import type { Info, ToolContext, ToolEditor } from "@opencode/plugin/promise/tool"
 import { z } from "zod"
+import { createGifgenTool } from "../../src/gifgen"
 import { createImagegenTool } from "../../src/imagegen"
 import { setup } from "../../src/v2"
-import { isolateProviderEnv, PNG_BASE64, PNG_BUFFER } from "./fixtures"
+import { isolateProviderEnv, PNG_BASE64, PNG_BUFFER, spriteSheetPng } from "./fixtures"
 
 const originalFetch = globalThis.fetch
 let restoreEnv: () => void
@@ -42,7 +43,7 @@ function createSession(directory: string): Awaited<ReturnType<TestHost["getSessi
   }
 }
 
-async function registerTool(host: TestHost, directory: string): Promise<Info> {
+async function registerTool(host: TestHost, directory: string, name = "gpt_imagegen"): Promise<Info> {
   const registered: Info[] = []
   const context = {
     options: host.options ?? {},
@@ -56,8 +57,8 @@ async function registerTool(host: TestHost, directory: string): Promise<Info> {
     session: { get: host.getSession },
   } as unknown as Context
   await setup(context)
-  const tool = registered.find((entry) => entry.name === "gpt_imagegen")
-  if (!tool) throw new Error("gpt_imagegen was not registered")
+  const tool = registered.find((entry) => entry.name === name)
+  if (!tool) throw new Error(`${name} was not registered`)
   return tool
 }
 
@@ -202,5 +203,56 @@ describe("setup", () => {
 
     await expect(act).rejects.toThrow("OpenAI ChatGPT OAuth credentials not configured.")
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test("registers gpt_gifgen with its shared description and schema as plain JSON Schema", async () => {
+    const gifgen = createGifgenTool(undefined, async () => undefined)
+
+    const tool = await registerTool(
+      {
+        active: async () => undefined,
+        resolve: async () => undefined,
+        getSession: async () => createSession(dir),
+      },
+      dir,
+      "gpt_gifgen",
+    )
+
+    expect(JSON.parse(JSON.stringify(tool.input))).toEqual(z.toJSONSchema(gifgen.schema, { io: "input" }))
+    expect(tool.description).toBe(gifgen.description)
+    expect(tool.options?.codemode).toBe(false)
+  })
+
+  test("returns the saved GIF's content and metadata with the sprite sheet path", async () => {
+    const sheet = spriteSheetPng({ columns: 3, rows: 2, cell: 20, box: () => ({ x: 5, y: 5, width: 10, height: 10 }) })
+    const fetchMock = mock(async (_url: string, _init: RequestInit) =>
+      Response.json({ data: [{ b64_json: sheet.toString("base64") }] }),
+    )
+    globalThis.fetch = fetchMock as unknown as typeof fetch
+    const tool = await registerTool(
+      {
+        options: { baseURL: "http://127.0.0.1:3457/v1" },
+        active: async () => undefined,
+        resolve: async () => undefined,
+        getSession: async () => createSession(dir),
+      },
+      dir,
+      "gpt_gifgen",
+    )
+
+    const result = await tool.execute({ prompt: "a fox walking", out: "fox.gif" }, {
+      sessionID: "ses_imagegen",
+    } as ToolContext)
+
+    const savedPath = path.join(dir, "fox.gif")
+    const sheetPath = path.join(dir, "fox-sheet.png")
+    expect(result).toEqual({
+      content:
+        `Generated a 6-frame looping GIF saved to ${savedPath}. ` +
+        "Each frame is 20x20 pixels and is shown for 120 ms, so one loop lasts 720 ms. " +
+        `The sprite sheet it was cut from is saved to ${sheetPath}; it is 60x40 pixels.`,
+      metadata: { out: savedPath, versioned: false, provider: "proxy", billing: "proxy", sheet: sheetPath },
+    })
+    expect(await readFile(sheetPath)).toEqual(sheet)
   })
 })

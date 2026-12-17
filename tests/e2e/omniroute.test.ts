@@ -17,6 +17,8 @@ async function buildPlugin(): Promise<void> {
     const proc = spawn("npm", ["run", "build"], {
       cwd: REPO_DIR,
       stdio: "inherit",
+      // Windows can only start npm's .cmd shim through a shell.
+      shell: process.platform === "win32",
     })
     proc.on("error", reject)
     proc.on("close", (code) => {

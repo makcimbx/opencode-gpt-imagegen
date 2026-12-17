@@ -1,6 +1,6 @@
 # @makcimbx/opencode-gpt-imagegen
 
-Generate PNGs in [OpenCode](https://opencode.ai) and [Claude Code](https://claude.com/claude-code) with Codex OAuth or OmniRoute. This fork of [opencode-gpt-imagegen](https://github.com/yuji-hatakeyama/opencode-gpt-imagegen) adds OmniRoute fallback and a bundled MCP server.
+Generate PNGs and looping GIFs in [OpenCode](https://opencode.ai) and [Claude Code](https://claude.com/claude-code) with Codex OAuth or OmniRoute. This fork of [opencode-gpt-imagegen](https://github.com/yuji-hatakeyama/opencode-gpt-imagegen) adds OmniRoute fallback, a bundled MCP server and the `gpt_gifgen` tool.
 
 > **Migrating from 0.3.1:** `size` is required. Choose one of [seven sizes](#sizes). Remove `quality` and `GPT_IMAGEGEN_CODEX_MODEL`: the Codex Images backend selects the model and quality. You can now set `background: "transparent"`.
 
@@ -17,6 +17,7 @@ Generate PNGs in [OpenCode](https://opencode.ai) and [Claude Code](https://claud
 - **OmniRoute fallback.** When Codex OAuth is unavailable, the configured OmniRoute provider handles generation and billing. See [Auth selection](#auth-selection).
 - **Reference images.** Pass up to five input images alongside the prompt for style guidance, edit targets, or compositing inputs.
 - **Transparent backgrounds.** Ask for a transparent background, a cutout, or background removal, and the agent passes `background: "transparent"` to get an RGBA PNG. The cutout edges can be rough, with a faint semi-transparent halo. For a clean cutout, generate the image on a plain background and remove the background yourself.
+- **Animated GIFs.** `gpt_gifgen` asks for a sprite sheet of 4 to 12 frames, cuts it into frames and saves a looping GIF, all from one image generation. See [Animated GIFs](#animated-gifs).
 
 ## Installation
 
@@ -122,9 +123,9 @@ If you use an unversioned entry or `@latest` but do not have that directory, see
 
 ## Usage
 
-Just ask your agent in natural language and `gpt_imagegen` will be picked up.
+Just ask your agent in natural language and `gpt_imagegen` will be picked up. Ask for an animation or a GIF, and the agent uses `gpt_gifgen`.
 
-The four examples below are the **actual prompts and outputs of this repo's e2e test suite** — see [`tests/e2e/gpt_imagegen.test.ts`](./tests/e2e/gpt_imagegen.test.ts) for the assertions. The e2e prompts name the tool and the output path explicitly to keep the test runs predictable. In normal use, you can just describe the image you want.
+The five examples below are the **actual prompts and outputs of this repo's e2e test suite** — see [`tests/e2e/gpt_imagegen.test.ts`](./tests/e2e/gpt_imagegen.test.ts) for the assertions. The e2e prompts name the tool and the output path explicitly to keep the test runs predictable. In normal use, you can just describe the image you want.
 
 ### Example A — generate
 
@@ -158,6 +159,14 @@ Ask for a transparent background, and the agent passes `background: "transparent
 
 <p align="center"><img src="./assets/sticker.png" alt="Example D output: red paper lantern sticker with a transparent background" width="320" /></p>
 
+### Example E — looping GIF
+
+`gpt_gifgen` generates a sprite sheet, cuts it into frames and saves a looping GIF. The sheet is kept next to the GIF as `<name>-sheet.png`.
+
+> Use the gpt_gifgen tool to generate an animated GIF at shiba.gif. Content: a small shiba inu dog with a red bandana trotting to the right, side view, full body. Style: hand-drawn 90s Japanese animation style. Frames: 6.
+
+<p align="center"><img src="./assets/shiba.gif" alt="Example E output: a shiba inu with a red bandana trotting in a loop" width="320" /></p>
+
 ### Sizes
 
 `gpt_imagegen` accepts these seven sizes:
@@ -174,11 +183,26 @@ The tool adds the requested dimensions and aspect ratio to the prompt. In our te
 
 The tool reports the dimensions of the saved image and, when available, the backend quality and output token count. If you need exact dimensions, generate at the closest aspect ratio, then resize or crop the image with a tool such as ImageMagick.
 
+### Animated GIFs
+
+`gpt_gifgen` suits short loops of one subject: a character walking, running or idling, a bouncing object, a spinning icon, a loading animation. It does not suit long scenes, camera moves, animated text or exact timing. The model draws every frame, so details can vary between frames.
+
+| Argument        | Default  | Values                                                                                                |
+| --------------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `frames`        | `6`      | `4` (2x2 grid, 627px frames), `6` (3x2, 512px), `9` (3x3, 418px), `12` (4x3, 362px)                   |
+| `frameDuration` | `120`    | Milliseconds per frame, from 20 to 2000, rounded to 10 ms                                             |
+| `background`    | `opaque` | `opaque` for a flat color, white unless the prompt names one; `transparent` for a GIF with hard edges |
+| `images`        |          | Up to five reference images, for example the character to animate                                     |
+
+The tool picks the grid and the sheet size from `frames`, so the prompt only needs the subject, its motion and the style. It saves the sheet next to the GIF as `<name>-sheet.png`, even when the GIF cannot be made. It also checks the frames and reports a warning when a frame looks empty, touches the edge of its cell (the subject may be cut off), or when the sheet repeats a shorter cycle. Regenerate the GIF when you get a warning.
+
 ## How it works
 
 This plugin calls the image generation endpoints of the OpenAI Codex backend (`images/generations`, or `images/edits` when reference images are given), the same endpoints the Codex CLI uses, and writes the returned PNG to disk. V1 reads `OPENCODE_AUTH_CONTENT` first, then OpenCode's `auth.json`. V2 resolves the active OpenAI connection through OpenCode's integration API.
 
 With Codex OAuth, this plugin has the same limits as the Codex CLI's built-in image generation. The backend chooses the model and quality, so the request's `model` and `quality` fields cannot override them. The request's `size` field does not let you set exact pixel dimensions either.
+
+The Codex CLI can also ask the backend for GIF output, but the backend rejects it for ChatGPT sign-ins ([openai/codex#59890](https://github.com/openai/codex/issues/59890)). `gpt_gifgen` therefore requests one PNG sprite sheet through the same endpoints, cuts it along a fixed grid, and encodes the frames with one shared 256-color palette using [gifenc](https://github.com/mattdesl/gifenc). It does not move or align the frames, so the motion is exactly what the model drew.
 
 ## Contributing
 

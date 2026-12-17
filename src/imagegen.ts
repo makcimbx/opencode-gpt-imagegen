@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { loadOpenAIAuth, type OmniRouteSettings, resolveImageProvider } from "./auth"
-import { requestCodexImage } from "./codex"
+import { type ImageResult, requestCodexImage } from "./codex"
 import { readReferenceImages } from "./input-image"
 import { callViaOmniRoute } from "./omniroute"
 import { saveGeneratedImage } from "./output-image"
@@ -70,6 +70,51 @@ function parseOptions(options: Record<string, unknown> | undefined) {
   return parsed.data
 }
 
+export type ImageRequest = {
+  prompt: string
+  size: ImageSize
+  background?: "opaque" | "transparent" | null
+  images?: string[] | null
+}
+
+export type GeneratedImage = ImageResult & { provider: ImagegenResult["provider"] }
+
+// The generation step shared by gpt_imagegen and gpt_gifgen: it resolves the provider and returns the image without saving it.
+export type ImageGenerator = {
+  authNote: string
+  generate(request: ImageRequest, directory: string, signal?: AbortSignal): Promise<GeneratedImage>
+}
+
+export function createImageGenerator(
+  options: Record<string, unknown> | undefined,
+  openai: LoadOpenAIAuth = loadOpenAIAuth,
+  omniroute?: (directory: string) => Promise<OmniRouteSettings>,
+): ImageGenerator {
+  return {
+    authNote: options?.baseURL
+      ? "Sends requests to the proxy set by the plugin's `baseURL` option instead of ChatGPT, so ChatGPT OAuth is not used."
+      : "Uses ChatGPT OAuth by default and falls back to OmniRoute when unavailable.",
+    async generate(request, directory, signal) {
+      const connection = parseOptions(options)
+
+      const images = await readReferenceImages(request.images, directory)
+      const provider = connection.baseURL
+        ? undefined
+        : await resolveImageProvider({ openai, omniroute: omniroute && (() => omniroute(directory)) })
+      const result =
+        provider?.kind === "omniroute"
+          ? await callViaOmniRoute(provider.auth, request, images, signal)
+          : await requestCodexImage(
+              connection,
+              async () => provider?.auth,
+              { prompt: request.prompt, size: request.size, background: request.background ?? "opaque", images },
+              signal,
+            )
+      return { ...result, provider: provider?.kind ?? "proxy" }
+    },
+  }
+}
+
 export type ImagegenTool = {
   description: string
   schema: typeof argsSchema
@@ -85,9 +130,8 @@ export function createImagegenTool(
   openai: LoadOpenAIAuth = loadOpenAIAuth,
   omniroute?: (directory: string) => Promise<OmniRouteSettings>,
 ): ImagegenTool {
-  const authNote = options?.baseURL
-    ? "Sends requests to the proxy set by the plugin's `baseURL` option instead of ChatGPT, so ChatGPT OAuth is not used."
-    : "Uses ChatGPT OAuth by default and falls back to OmniRoute when unavailable."
+  const generator = createImageGenerator(options, openai, omniroute)
+  const { authNote } = generator
   return {
     description: [
       "Generate raster images through Codex Images or OmniRoute.",
@@ -110,25 +154,11 @@ export function createImagegenTool(
         throw new Error(z.prettifyError(parsed.error))
       }
       const args = parsed.data
-      const connection = parseOptions(options)
-
-      const images = await readReferenceImages(args.images, directory)
-      const provider = connection.baseURL
-        ? undefined
-        : await resolveImageProvider({ openai, omniroute: omniroute && (() => omniroute(directory)) })
-      const { base64, ...details } =
-        provider?.kind === "omniroute"
-          ? await callViaOmniRoute(provider.auth, args, images, signal)
-          : await requestCodexImage(
-              connection,
-              async () => provider?.auth,
-              { prompt: args.prompt, size: args.size, background: args.background ?? "opaque", images },
-              signal,
-            )
+      const { base64, provider, ...details } = await generator.generate(args, directory, signal)
 
       return {
         ...(await saveGeneratedImage(args.out, directory, base64, details)),
-        provider: provider?.kind ?? "proxy",
+        provider,
       }
     },
   }

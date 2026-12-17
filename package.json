@@ -80,7 +80,9 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "fast-png": "^8.0.0",
     "file-type": "^22.0.1",
+    "gifenc": "^1.0.3",
     "xdg-basedir": "^5.1.0",
     "zod": "4.6.7"
   },
